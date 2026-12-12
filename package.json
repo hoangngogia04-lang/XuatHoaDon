@@ -12,5 +12,8 @@
     "ngogia"
   ],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "dependencies": {
+    "playwright-core": "^1.66.0"
+  }
 }

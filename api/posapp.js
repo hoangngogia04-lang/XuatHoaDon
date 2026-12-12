@@ -14,7 +14,7 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const { action, shopId, posAppToken, date, taxCode } = req.query;
+    const { action, branchKey, shopId: customShopId, posAppToken: customToken, date, taxCode } = req.query;
 
     // Handle Tax Code Lookup (Tra cứu MST doanh nghiệp Việt Nam)
     if (action === 'lookupTaxCode') {
@@ -27,6 +27,11 @@ module.exports = async (req, res) => {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       return res.status(taxResponse.status).json(taxData);
     }
+
+    // Read credentials securely from Vercel Environment Variables by branchKey
+    const envPrefix = branchKey ? String(branchKey).toUpperCase() : '';
+    const shopId = (envPrefix && process.env[`POSAPP_SHOP_${envPrefix}`]) || customShopId;
+    const posAppToken = (envPrefix && process.env[`POSAPP_TOKEN_${envPrefix}`]) || customToken;
 
     if (!shopId || !posAppToken) {
       return res.status(400).json({ error: 'Missing shopId or posAppToken' });

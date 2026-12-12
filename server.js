@@ -2,6 +2,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
+const { startPushJob, openBranchSession, getJobStatus } = require('./easyinvoice-pusher');
 
 const PORT = 3000;
 
@@ -15,11 +16,33 @@ const MIME_TYPES = {
     '.ico': 'image/x-icon'
 };
 
+function readJsonBody(req) {
+    return new Promise((resolve, reject) => {
+        let body = '';
+        req.on('data', chunk => {
+            body += chunk;
+            if (body.length > 5 * 1024 * 1024) {
+                reject(new Error('Payload too large'));
+                req.destroy();
+            }
+        });
+        req.on('end', () => {
+            try {
+                resolve(body ? JSON.parse(body) : {});
+            } catch (e) {
+                reject(new Error('Invalid JSON body'));
+            }
+        });
+        req.on('error', reject);
+    });
+}
+
 const server = http.createServer(async (req, res) => {
-    // CORS headers
+    // CORS & Private Network Access headers (allows Vercel HTTPS page -> localhost:3000)
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
+    res.setHeader('Access-Control-Allow-Private-Network', 'true');
 
     if (req.method === 'OPTIONS') {
         res.writeHead(200);
@@ -28,6 +51,61 @@ const server = http.createServer(async (req, res) => {
     }
 
     const reqUrl = new URL(req.url, `http://localhost:${PORT}`);
+
+    // Local EasyInvoice Pusher Bridge Endpoints
+    if (reqUrl.pathname === '/api/easyinvoice-ping') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, service: 'easyinvoice-local-pusher' }));
+        return;
+    }
+
+    if (reqUrl.pathname === '/api/easyinvoice-status') {
+        const jobId = reqUrl.searchParams.get('jobId');
+        const job = getJobStatus(jobId);
+        if (!job) {
+            res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: 'Không tìm thấy tiến trình đẩy hóa đơn!' }));
+            return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(job));
+        return;
+    }
+
+    if (reqUrl.pathname === '/api/easyinvoice-push' && req.method === 'POST') {
+        try {
+            const payload = await readJsonBody(req);
+            if (!payload || !Array.isArray(payload.rows) || payload.rows.length === 0) {
+                res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ error: 'Không có dòng hóa đơn nào để đẩy lên EasyInvoice!' }));
+                return;
+            }
+            const job = startPushJob({
+                branchKey: payload.branchKey || 'xuanloc',
+                branchName: payload.branchName || payload.branchKey || 'Chi nhánh',
+                rows: payload.rows
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(job));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
+
+    if (reqUrl.pathname === '/api/easyinvoice-open' && req.method === 'POST') {
+        try {
+            const payload = await readJsonBody(req);
+            const result = await openBranchSession(payload.branchKey || 'xuanloc');
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ error: err.message }));
+        }
+        return;
+    }
 
     // API Proxy handler for /api/posapp
     if (reqUrl.pathname.startsWith('/api/posapp')) {

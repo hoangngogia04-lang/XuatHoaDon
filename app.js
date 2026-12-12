@@ -363,6 +363,7 @@ function debouncedUpdateEasyInvoiceSummary() {
     // Initialize Single Order Search & Export Events
     initSingleOrderEvents();
     initTabs();
+    initEasyInvoicePushUI();
 }
 
 // In-memory Session Cache for instant branch switching
@@ -1937,118 +1938,120 @@ function closeSingleOrderPanel() {
     if (dropdown) dropdown.classList.add('hidden');
 }
 
+function buildSingleOrderExportRows() {
+    if (!selectedSingleOrder) {
+        showToast("Vui lòng tìm và chọn một hóa đơn cần xuất!", "error");
+        return null;
+    }
+
+    const buyerNameInput = document.getElementById('buyer-name-input');
+    const buyerCompanyInput = document.getElementById('buyer-company-input');
+    const buyerTaxcodeInput = document.getElementById('buyer-taxcode-input');
+    const buyerAddressInput = document.getElementById('buyer-address-input');
+
+    const tenNguoiMua = buyerNameInput?.value.trim() || " bán cho người tiêu dùng";
+    const tenDonVi = buyerCompanyInput?.value.trim() || "";
+    const maSoThue = buyerTaxcodeInput?.value.trim() || "";
+    const diaChiKhachHang = buyerAddressInput?.value.trim() || "";
+
+    const rawItems = selectedSingleOrder.items || [];
+    const validItems = rawItems.filter(item => !item.isGift);
+
+    if (validItems.length === 0) {
+        showToast("Đơn hàng này không có sản phẩm tính phí hợp lệ để xuất hóa đơn!", "error");
+        return null;
+    }
+
+    const groupedMap = new Map();
+    validItems.forEach(item => {
+        const itemPrice = Number(item.price || 0);
+        const key = `${item.name}|${item.unit}|${itemPrice}`;
+        if (!groupedMap.has(key)) {
+            groupedMap.set(key, { ...item, price: itemPrice, qty: Number(item.qty || 0), total: Number(item.qty || 0) * itemPrice });
+        } else {
+            const ex = groupedMap.get(key);
+            ex.qty += Number(item.qty || 0);
+            ex.total = ex.qty * ex.price;
+        }
+    });
+    const groupedItems = Array.from(groupedMap.values());
+    groupedItems.forEach(item => {
+        item.total = Number(item.qty || 0) * Number(item.price || 0);
+    });
+
+    let formattedDate = "";
+    const dateInputVal = document.getElementById('date-input')?.value;
+    if (selectedSingleOrder.datetime && selectedSingleOrder.datetime.includes('/')) {
+        formattedDate = selectedSingleOrder.datetime.split(' ')[0];
+    } else if (dateInputVal && dateInputVal.includes('-')) {
+        const parts = dateInputVal.split('-');
+        if (parts.length === 3) formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
+    }
+    if (!formattedDate) {
+        const now = new Date();
+        formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    }
+
+    const exportRows = groupedItems.map((item, idx) => {
+        const itemQty = Number(item.qty || 0);
+        const itemPrice = Number(item.price || 0);
+        const itemTotal = itemQty * itemPrice;
+
+        return {
+            "MaHD": "HD1",
+            "NgayHoaDon": formattedDate,
+            "MaKhachHang": "",
+            "TenNguoiMua": tenNguoiMua,
+            "TenDonVi": tenDonVi,
+            "MaSoThue": maSoThue,
+            "DiaChiKhachHang": diaChiKhachHang,
+            "SoDienThoai": "",
+            "SoBangKe": "",
+            "NgayBangKe": "",
+            "SOTKKHACH": "",
+            "TENNHKHACH": "",
+            "HinhThucThanhToan": "Tiền mặt /Chuyển khoản",
+            "ThueSuat": "-1",
+            "ThueSuatKhac": "",
+            "MaHang": "",
+            "TenHangHoa": item.name,
+            "DVT": item.isTopping ? "phần" : (item.unit && (item.unit.includes("1000cc") || item.unit.includes("Lớn")) ? "Ly" : "Ly"),
+            "SoLuong": itemQty,
+            "DonGia": itemPrice,
+            "ThanhTien": itemTotal,
+            "TienTe": "VND",
+            "SoTT": idx + 1,
+            "TinhChat": "1",
+            "Email": "",
+            "Ghichu": `Đơn hàng POS #${selectedSingleOrder.id}`,
+            "TyGia": "",
+            "GiamTruHoaDon": "",
+            "GiamTruTungDongHangHoa": "",
+            "TienGiamTru": "",
+            "TyLe%ChietKhau": "",
+            "TienChietKhau": "",
+            "TienThue": "",
+            "MaDonViQuanHeNganSach": "",
+            "CanCuocCongDan": "",
+            "SoHoChieu": "",
+            "SoKhung": "",
+            "SoMay": "",
+            "BienKiemSoatPhuongTienVanchuyen": "",
+            "TenNguoiGuiHang": "",
+            "DiaChiNguoiGuiHang": "",
+            "MaSoThueNguoiGuiHang": "",
+            "SoDinhDanhNguoiGuiHang": ""
+        };
+    });
+
+    return { exportRows, formattedDate };
+}
+
 function exportSingleOrderToEasyInvoice() {
     try {
-        if (!selectedSingleOrder) {
-            showToast("Vui lòng tìm và chọn một hóa đơn cần xuất!", "error");
-            return;
-        }
-
-        const buyerNameInput = document.getElementById('buyer-name-input');
-        const buyerCompanyInput = document.getElementById('buyer-company-input');
-        const buyerTaxcodeInput = document.getElementById('buyer-taxcode-input');
-        const buyerAddressInput = document.getElementById('buyer-address-input');
-
-        const tenNguoiMua = buyerNameInput?.value.trim() || " bán cho người tiêu dùng";
-        const tenDonVi = buyerCompanyInput?.value.trim() || "";
-        const maSoThue = buyerTaxcodeInput?.value.trim() || "";
-        const diaChiKhachHang = buyerAddressInput?.value.trim() || "";
-
-        // Process order items
-        const rawItems = selectedSingleOrder.items || [];
-        const validItems = rawItems.filter(item => !item.isGift);
-
-        if (validItems.length === 0) {
-            showToast("Đơn hàng này không có sản phẩm tính phí hợp lệ để xuất hóa đơn!", "error");
-            return;
-        }
-
-        // Group identical items together by (name + unit + price)
-        const groupedMap = new Map();
-        validItems.forEach(item => {
-            const itemPrice = Number(item.price || 0);
-            const key = `${item.name}|${item.unit}|${itemPrice}`;
-            if (!groupedMap.has(key)) {
-                groupedMap.set(key, { ...item, price: itemPrice, qty: Number(item.qty || 0), total: Number(item.qty || 0) * itemPrice });
-            } else {
-                const ex = groupedMap.get(key);
-                ex.qty += Number(item.qty || 0);
-                ex.total = ex.qty * ex.price;
-            }
-        });
-        const groupedItems = Array.from(groupedMap.values());
-        // Bảo đảm 100% toán học: Thành tiền = Số lượng * Đơn giá cho từng dòng
-        groupedItems.forEach(item => {
-            item.total = Number(item.qty || 0) * Number(item.price || 0);
-        });
-
-        // Date formatting: DD/MM/YYYY
-        let formattedDate = "";
-        const dateInputVal = document.getElementById('date-input')?.value;
-        if (selectedSingleOrder.datetime && selectedSingleOrder.datetime.includes('/')) {
-            const datePart = selectedSingleOrder.datetime.split(' ')[0];
-            formattedDate = datePart; // Already DD/MM/YYYY
-        } else if (dateInputVal && dateInputVal.includes('-')) {
-            const parts = dateInputVal.split('-');
-            if (parts.length === 3) formattedDate = `${parts[2]}/${parts[1]}/${parts[0]}`;
-        }
-        if (!formattedDate) {
-            const now = new Date();
-            formattedDate = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
-        }
-
-        // Build 43-column rows strictly matching EasyInvoice standard template
-        const exportRows = groupedItems.map((item, idx) => {
-            const itemQty = Number(item.qty || 0);
-            const itemPrice = Number(item.price || 0);
-            const itemTotal = itemQty * itemPrice;
-
-            return {
-                "MaHD": "HD1",
-                "NgayHoaDon": formattedDate,
-                "MaKhachHang": "",
-                "TenNguoiMua": tenNguoiMua,
-                "TenDonVi": tenDonVi,
-                "MaSoThue": maSoThue,
-                "DiaChiKhachHang": diaChiKhachHang,
-                "SoDienThoai": "",
-                "SoBangKe": "",
-                "NgayBangKe": "",
-                "SOTKKHACH": "",
-                "TENNHKHACH": "",
-                "HinhThucThanhToan": "Tiền mặt /Chuyển khoản",
-                "ThueSuat": "-1",
-                "ThueSuatKhac": "",
-                "MaHang": "",
-                "TenHangHoa": item.name,
-                "DVT": item.isTopping ? "phần" : (item.unit && (item.unit.includes("1000cc") || item.unit.includes("Lớn")) ? "Ly" : "Ly"),
-                "SoLuong": itemQty,
-                "DonGia": itemPrice,
-                "ThanhTien": itemTotal,
-                "TienTe": "VND",
-                "SoTT": idx + 1,
-                "TinhChat": "1",
-                "Email": "",
-                "Ghichu": `Đơn hàng POS #${selectedSingleOrder.id}`,
-                "TyGia": "",
-                "GiamTruHoaDon": "",
-                "GiamTruTungDongHangHoa": "",
-                "TienGiamTru": "",
-                "TyLe%ChietKhau": "",
-                "TienChietKhau": "",
-                "TienThue": "",
-                "MaDonViQuanHeNganSach": "",
-                "CanCuocCongDan": "",
-                "SoHoChieu": "",
-                "SoKhung": "",
-                "SoMay": "",
-                "BienKiemSoatPhuongTienVanchuyen": "",
-                "TenNguoiGuiHang": "",
-                "DiaChiNguoiGuiHang": "",
-                "MaSoThueNguoiGuiHang": "",
-                "SoDinhDanhNguoiGuiHang": ""
-            };
-        });
+        const built = buildSingleOrderExportRows();
+        if (!built) return;
+        const { exportRows, formattedDate } = built;
 
         const wb = XLSX.utils.book_new();
         const ws = XLSX.utils.json_to_sheet(exportRows);
@@ -2280,3 +2283,233 @@ function renderSingleOrdersTable(ordersToDisplay) {
 
 window.selectSingleOrder = selectSingleOrder;
 window.switchMainTab = switchMainTab;
+
+
+// ============================================================
+// 🚀 EASYINVOICE AUTO-PUSH (DRAFT CREATION ONLY)
+// ============================================================
+
+let pendingPushPayload = null;
+let pushPollTimer = null;
+
+function getLocalPusherBaseUrl() {
+    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+        return '';
+    }
+    return 'http://localhost:3000';
+}
+
+function initEasyInvoicePushUI() {
+    const pushDailyBtn = document.getElementById('push-easyinvoice-btn');
+    const pushSingleBtn = document.getElementById('push-single-easyinvoice-btn');
+    const closeBtn = document.getElementById('push-modal-close-btn');
+    const cancelBtn = document.getElementById('push-modal-cancel-btn');
+    const confirmBtn = document.getElementById('push-modal-confirm-btn');
+    const openLoginBtn = document.getElementById('push-modal-open-login-btn');
+
+    if (pushDailyBtn) {
+        pushDailyBtn.addEventListener('click', () => openEasyInvoicePushModal('daily'));
+    }
+    if (pushSingleBtn) {
+        pushSingleBtn.addEventListener('click', () => openEasyInvoicePushModal('single'));
+    }
+    if (closeBtn) {
+        closeBtn.addEventListener('click', closeEasyInvoicePushModal);
+    }
+    if (cancelBtn) {
+        cancelBtn.addEventListener('click', closeEasyInvoicePushModal);
+    }
+    if (confirmBtn) {
+        confirmBtn.addEventListener('click', startEasyInvoicePush);
+    }
+    if (openLoginBtn) {
+        openLoginBtn.addEventListener('click', openEasyInvoiceLoginTab);
+    }
+}
+
+async function openEasyInvoicePushModal(mode) {
+    let exportRows = [];
+    if (mode === 'single') {
+        const built = buildSingleOrderExportRows();
+        if (!built) return;
+        exportRows = built.exportRows;
+    } else {
+        if (!filteredOrders || filteredOrders.length === 0) {
+            showToast("Vui lòng nhấn 'Lấy Dữ Liệu' trước khi đẩy lên EasyInvoice!", "error");
+            return;
+        }
+        const prepared = prepareEasyInvoiceData();
+        exportRows = prepared.exportRows || [];
+    }
+
+    if (!exportRows || exportRows.length === 0) {
+        showToast("Không có dòng hàng hóa hợp lệ nào để đẩy lên EasyInvoice!", "error");
+        return;
+    }
+
+    const branchSelect = document.getElementById('branch-select');
+    const branchKey = branchSelect ? branchSelect.value : 'xuanloc';
+    const branchName = (branchKey !== 'custom' && BRANCH_PRESETS[branchKey])
+        ? BRANCH_PRESETS[branchKey].name
+        : 'Chi nhánh tùy chỉnh';
+
+    const uniqueHDs = new Set(exportRows.map(r => r['MaHD(*)'] || r.MaHD)).size;
+    const totalAmount = exportRows.reduce((sum, r) => sum + Number(r['ThanhTien(*)'] ?? r.ThanhTien ?? 0), 0);
+
+    pendingPushPayload = {
+        mode,
+        branchKey,
+        branchName,
+        rows: exportRows,
+        totalInvoices: uniqueHDs,
+        totalAmount
+    };
+
+    const infoBranch = document.getElementById('push-info-branch');
+    const infoCount = document.getElementById('push-info-count');
+    const infoAmount = document.getElementById('push-info-amount');
+    const progressBox = document.getElementById('push-progress-box');
+    const offlineWarn = document.getElementById('push-local-offline-warn');
+    const confirmBtn = document.getElementById('push-modal-confirm-btn');
+    const openLoginBtn = document.getElementById('push-modal-open-login-btn');
+
+    if (infoBranch) infoBranch.innerText = branchName;
+    if (infoCount) infoCount.innerText = `${uniqueHDs} tờ`;
+    if (infoAmount) infoAmount.innerText = `${totalAmount.toLocaleString('vi-VN')}đ`;
+    if (progressBox) progressBox.classList.add('hidden');
+    if (offlineWarn) offlineWarn.classList.add('hidden');
+
+    if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.innerHTML = `<i data-lucide="play"></i> Bắt Đầu Đẩy Lên EasyInvoice`;
+    }
+    if (openLoginBtn) openLoginBtn.disabled = false;
+
+    const modal = document.getElementById('easyinvoice-push-modal');
+    if (modal) modal.classList.remove('hidden');
+    lucide.createIcons();
+
+    // Ping local EasyInvoice pusher bridge
+    const baseUrl = getLocalPusherBaseUrl();
+    try {
+        const res = await fetch(`${baseUrl}/api/easyinvoice-ping`, { method: 'GET' });
+        if (!res.ok) throw new Error('Offline');
+    } catch (_) {
+        if (offlineWarn) offlineWarn.classList.remove('hidden');
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (openLoginBtn) openLoginBtn.disabled = true;
+    }
+}
+
+function closeEasyInvoicePushModal() {
+    if (pushPollTimer) {
+        clearInterval(pushPollTimer);
+        pushPollTimer = null;
+    }
+    const modal = document.getElementById('easyinvoice-push-modal');
+    if (modal) modal.classList.add('hidden');
+}
+
+async function openEasyInvoiceLoginTab() {
+    if (!pendingPushPayload) return;
+    const baseUrl = getLocalPusherBaseUrl();
+    const openBtn = document.getElementById('push-modal-open-login-btn');
+    if (openBtn) openBtn.disabled = true;
+
+    try {
+        const res = await fetch(`${baseUrl}/api/easyinvoice-open`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ branchKey: pendingPushPayload.branchKey })
+        });
+        if (!res.ok) throw new Error('Không mở được cửa sổ Chrome');
+        showToast(`Đã mở Chrome cho ${pendingPushPayload.branchName}. Hãy đăng nhập nếu chưa đăng nhập nhé!`, "info");
+    } catch (err) {
+        showToast("Chưa kết nối được Tool trên máy tính (hãy chạy CHAY_AUTO_EASYINVOICE.bat)!", "error");
+    } finally {
+        if (openBtn) openBtn.disabled = false;
+    }
+}
+
+async function startEasyInvoicePush() {
+    if (!pendingPushPayload) return;
+
+    const baseUrl = getLocalPusherBaseUrl();
+    const confirmBtn = document.getElementById('push-modal-confirm-btn');
+    const progressBox = document.getElementById('push-progress-box');
+    const progressText = document.getElementById('push-progress-text');
+    const progressCounter = document.getElementById('push-progress-counter');
+    const progressFill = document.getElementById('push-progress-fill');
+
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.innerHTML = `<i data-lucide="loader-2" class="animate-spin"></i> Đang đẩy...`;
+        lucide.createIcons();
+    }
+    if (progressBox) progressBox.classList.remove('hidden');
+    if (progressText) progressText.innerText = 'Đang khởi chạy trình duyệt Chrome...';
+    if (progressCounter) progressCounter.innerText = `0/${pendingPushPayload.totalInvoices}`;
+    if (progressFill) progressFill.style.width = '5%';
+
+    try {
+        const res = await fetch(`${baseUrl}/api/easyinvoice-push`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                branchKey: pendingPushPayload.branchKey,
+                branchName: pendingPushPayload.branchName,
+                rows: pendingPushPayload.rows
+            })
+        });
+
+        const job = await res.json();
+        if (!res.ok || !job.jobId) {
+            throw new Error(job.error || 'Không thể bắt đầu đẩy hóa đơn');
+        }
+
+        if (pushPollTimer) clearInterval(pushPollTimer);
+        pushPollTimer = setInterval(async () => {
+            try {
+                const statusRes = await fetch(`${baseUrl}/api/easyinvoice-status?jobId=${encodeURIComponent(job.jobId)}`);
+                if (!statusRes.ok) return;
+                const st = await statusRes.json();
+
+                const total = st.totalInvoices || 1;
+                const done = st.completedInvoices || 0;
+                const pct = st.status === 'done' ? 100 : Math.max(8, Math.round((done / total) * 100));
+
+                if (progressText) progressText.innerText = st.message || 'Đang xử lý...';
+                if (progressCounter) progressCounter.innerText = `${done}/${total}`;
+                if (progressFill) progressFill.style.width = `${pct}%`;
+
+                if (st.status === 'done') {
+                    clearInterval(pushPollTimer);
+                    pushPollTimer = null;
+                    if (confirmBtn) {
+                        confirmBtn.disabled = false;
+                        confirmBtn.innerHTML = `<i data-lucide="check-circle"></i> Hoàn tất! Đẩy lại nếu cần`;
+                        lucide.createIcons();
+                    }
+                    showToast(st.message, "success");
+                } else if (st.status === 'error') {
+                    clearInterval(pushPollTimer);
+                    pushPollTimer = null;
+                    if (confirmBtn) {
+                        confirmBtn.disabled = false;
+                        confirmBtn.innerHTML = `<i data-lucide="rotate-cw"></i> Thử lại`;
+                        lucide.createIcons();
+                    }
+                    showToast(st.message || 'Có lỗi khi đẩy lên EasyInvoice', "error");
+                }
+            } catch (_) {}
+        }, 700);
+    } catch (err) {
+        if (progressText) progressText.innerText = `Lỗi: ${err.message}`;
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = `<i data-lucide="rotate-cw"></i> Thử lại`;
+            lucide.createIcons();
+        }
+        showToast(err.message, "error");
+    }
+}
