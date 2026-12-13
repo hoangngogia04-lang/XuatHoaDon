@@ -17,7 +17,41 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="app-container">
+    <!-- 🔐 Login Screen (1 Link Chung - 5 Tài Khoản Chi Nhánh + 1 Admin) -->
+    <div id="login-screen" class="login-screen">
+        <div class="login-card">
+            <div class="login-brand">
+                <div class="login-logo-icon">🌿</div>
+                <div>
+                    <h2>NGÔ GIA POS</h2>
+                    <p>Hệ thống xuất hóa đơn EasyInvoice</p>
+                </div>
+            </div>
+
+            <form id="login-form" class="login-form">
+                <div class="login-field">
+                    <label for="login-username">Tên đăng nhập (Chi nhánh / Admin)</label>
+                    <input type="text" id="login-username" class="custom-input" placeholder="Ví dụ: xuanloc hoặc admin" autocomplete="username" required>
+                </div>
+                <div class="login-field">
+                    <label for="login-password">Mật khẩu</label>
+                    <input type="password" id="login-password" class="custom-input" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
+                </div>
+                <label class="login-remember">
+                    <input type="checkbox" id="login-remember-checkbox" checked>
+                    <span>Ghi nhớ đăng nhập trên máy này</span>
+                </label>
+
+                <div id="login-error-msg" class="login-error hidden"></div>
+
+                <button type="submit" id="login-submit-btn" class="primary-btn login-submit-btn">
+                    <i data-lucide="log-in"></i> ĐĂNG NHẬP HỆ THỐNG
+                </button>
+            </form>
+        </div>
+    </div>
+
+    <div id="app-main-container" class="app-container hidden">
         
         <!-- Top Compact Control Header -->
         <header class="app-header">
@@ -63,6 +97,19 @@
                         <i data-lucide="refresh-cw"></i> LẤY DỮ LIỆU
                     </button>
                 </div>
+
+                <div id="user-session-badge" class="user-session-badge hidden">
+                    <div class="user-badge-info">
+                        <span id="user-badge-role" class="user-role-tag">ADMIN</span>
+                        <strong id="user-badge-name">admin</strong>
+                    </div>
+                    <button id="manage-users-btn" type="button" class="manage-users-btn hidden" title="Quản lý tài khoản nhân viên &amp; chi nhánh">
+                        <i data-lucide="users" style="width: 14px; height: 14px;"></i> Tài khoản
+                    </button>
+                    <button id="logout-btn" type="button" class="logout-btn" title="Đăng xuất / Đổi tài khoản">
+                        <i data-lucide="log-out" style="width: 14px; height: 14px;"></i> Thoát
+                    </button>
+                </div>
             </div>
         </header>
 
@@ -98,6 +145,100 @@
 
         <!-- ================= TAB 1: XUẤT THEO NGÀY (PHÂN BỔ TỰ ĐỘNG) ================= -->
         <div id="tab-daily-pane" class="tab-pane active">
+
+        <!-- ⏱️ Section: Quản Lý Đợt Xuất Theo Khung Giờ (11h / 15h / 20h / 22h) -->
+        <section class="glass-card timeslot-section">
+            <div class="timeslot-header-row">
+                <div class="section-badge-title">
+                    <i data-lucide="clock" style="color: #0284c7; width: 18px; height: 18px;"></i>
+                    <h4>⏱️ ĐỢT XUẤT THEO KHUNG GIỜ (CHỐNG XUẤT TRÙNG)</h4>
+                </div>
+                <label class="skip-exported-toggle" title="Khi bật, hệ thống tự động ẩn toàn bộ đơn đã xuất ở các đợt trước để không bao giờ bị xuất trùng">
+                    <input type="checkbox" id="skip-exported-checkbox" checked>
+                    <span>Tự động bỏ qua đơn đã xuất trước đó</span>
+                </label>
+            </div>
+
+            <!-- Khung giờ chọn nhanh -->
+            <div class="timeslot-pills" id="timeslot-pills">
+                <button type="button" class="slot-pill active" data-slot="unexported">
+                    <span class="slot-name">🆕 Tất cả CHƯA XUẤT</span>
+                    <span class="slot-time">Tự lọc đơn mới</span>
+                </button>
+                <button type="button" class="slot-pill" data-slot="slot11">
+                    <span class="slot-name">🌅 Chốt đến 11h</span>
+                    <span class="slot-time">Đến 11:00 (chưa xuất)</span>
+                </button>
+                <button type="button" class="slot-pill" data-slot="slot15">
+                    <span class="slot-name">☀️ Chốt đến 15h</span>
+                    <span class="slot-time">Đến 15:00 (chưa xuất)</span>
+                </button>
+                <button type="button" class="slot-pill" data-slot="slot17">
+                    <span class="slot-name">🌤️ Chốt đến 17h</span>
+                    <span class="slot-time">Đến 17:00 (chưa xuất)</span>
+                </button>
+                <button type="button" class="slot-pill" data-slot="slot20">
+                    <span class="slot-name">🌆 Chốt đến 20h</span>
+                    <span class="slot-time">Đến 20:00 (chưa xuất)</span>
+                </button>
+                <button type="button" class="slot-pill" data-slot="slot22">
+                    <span class="slot-name">🌙 Chốt đến 22h</span>
+                    <span class="slot-time">Đến cuối ngày</span>
+                </button>
+                <button type="button" class="slot-pill" data-slot="all">
+                    <span class="slot-name">📋 Cả ngày</span>
+                    <span class="slot-time">Không lọc giờ</span>
+                </button>
+            </div>
+
+            <!-- 3 Ô Tổng Hợp Tiến Độ Xuất Trong Ngày -->
+            <div class="export-progress-grid">
+                <div class="progress-stat-card exported">
+                    <div class="pstat-top">
+                        <span class="pstat-badge">✅ ĐÃ XUẤT HÔM NAY</span>
+                        <span class="pstat-batches" id="progress-exported-batches">0 đợt</span>
+                    </div>
+                    <div class="pstat-main">
+                        <strong id="progress-exported-money">0đ</strong>
+                        <span id="progress-exported-detail">0 đơn • 0 ly</span>
+                    </div>
+                </div>
+
+                <div class="progress-stat-card remaining">
+                    <div class="pstat-top">
+                        <span class="pstat-badge">🆕 CÒN LẠI CHƯA XUẤT</span>
+                        <span class="pstat-batches" id="progress-remaining-hint">Sẽ xuất ở dưới</span>
+                    </div>
+                    <div class="pstat-main">
+                        <strong id="progress-remaining-money">0đ</strong>
+                        <span id="progress-remaining-detail">0 đơn • 0 ly</span>
+                    </div>
+                </div>
+
+                <div class="progress-stat-card total">
+                    <div class="pstat-top">
+                        <span class="pstat-badge">📊 TỔNG POSAPP CẢ NGÀY</span>
+                        <span class="pstat-batches" id="progress-total-branch">--</span>
+                    </div>
+                    <div class="pstat-main">
+                        <strong id="progress-total-money">0đ</strong>
+                        <span id="progress-total-detail">0 đơn • 0 ly</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Lịch sử các đợt đã xuất trong ngày -->
+            <div id="export-history-box" class="export-history-box hidden">
+                <div class="history-box-header">
+                    <span>📜 Lịch sử đã xuất hôm nay (Lưu theo chi nhánh &amp; ngày)</span>
+                    <button type="button" id="clear-all-history-btn" class="history-clear-btn" title="Xóa toàn bộ dấu đã xuất hôm nay của chi nhánh này">
+                        Xóa tất cả dấu đã xuất
+                    </button>
+                </div>
+                <div id="export-history-list" class="export-history-list"></div>
+            </div>
+        </section>
+
 <!-- 🧮 Section: Điều Chỉnh Doanh Thu (Doanh Thu Thực Tế Nổi Bật) -->
         <section class="glass-card deduction-section">
             <div class="deduction-container">
@@ -165,9 +306,6 @@
                     <h3>📊 PHÂN BỔ HÓA ĐƠN</h3>
                 </div>
                 <div class="summary-actions">
-                    <button id="push-easyinvoice-btn" class="primary-btn push-easy-btn" type="button" title="Tự động mở EasyInvoice và tạo hóa đơn nháp (không tự phát hành)">
-                        <i data-lucide="send"></i> Đẩy lên EasyInvoice (Nháp)
-                    </button>
                     <button id="export-easyinvoice-btn" class="primary-btn">
                         <i data-lucide="file-spreadsheet"></i> Xuất EasyInvoice (Excel)
                     </button>
@@ -352,9 +490,6 @@
 
                 <!-- Action Buttons -->
                 <div class="sel-actions-bar">
-                    <button id="push-single-easyinvoice-btn" class="primary-btn push-easy-btn" type="button" title="Đẩy đơn này lên EasyInvoice dạng nháp">
-                        <i data-lucide="send"></i> Đẩy lên EasyInvoice (Nháp)
-                    </button>
                     <button id="export-single-easyinvoice-btn" class="primary-btn export-single-btn">
                         <i data-lucide="file-spreadsheet"></i> Xuất Excel EasyInvoice Đơn Này
                     </button>
@@ -368,71 +503,73 @@
 
     </div>
 
-    <!-- 🚀 Modal Đẩy Hóa Đơn Lên EasyInvoice (Chỉ Tạo Nháp - Không Tự Phát Hành) -->
-    <div id="easyinvoice-push-modal" class="push-modal-overlay hidden">
-        <div class="push-modal-card">
-            <div class="push-modal-header">
+    <!-- 👥 Modal Quản Lý Tài Khoản (Chỉ Admin) -->
+    <div id="users-manage-modal" class="users-modal-overlay hidden">
+        <div class="users-modal-card">
+            <div class="users-modal-header">
                 <div style="display: flex; align-items: center; gap: 10px;">
-                    <div class="push-modal-icon">🚀</div>
+                    <div class="users-modal-icon">👥</div>
                     <div>
-                        <h3 id="push-modal-title">Đẩy Hóa Đơn Lên EasyInvoice</h3>
-                        <p id="push-modal-subtitle">Mẫu số: <strong>2C26MAA</strong> — Chỉ lưu nháp, bạn tự kiểm tra &amp; bấm Phát hành</p>
+                        <h3>Quản Lý Tài Khoản Đăng Nhập</h3>
+                        <p>Tạo thêm tài khoản ca làm việc, đổi mật khẩu hoặc khóa/mở khóa quyền xuất của từng tiệm</p>
                     </div>
                 </div>
-                <button id="push-modal-close-btn" type="button" class="clear-btn" title="Đóng">
+                <button id="users-modal-close-btn" type="button" class="users-modal-close-btn" title="Đóng">
                     <i data-lucide="x" style="width: 18px; height: 18px;"></i>
                 </button>
             </div>
 
-            <div class="push-modal-body">
-                <div class="push-summary-grid">
-                    <div class="push-summary-item">
-                        <span>Chi nhánh</span>
-                        <strong id="push-info-branch">--</strong>
+            <div class="users-modal-body">
+                <!-- Form thêm tài khoản mới (Hỗ trợ chọn 1 hoặc nhiều chi nhánh) -->
+                <form id="create-user-form" class="create-user-box">
+                    <div class="create-user-top-row">
+                        <div class="cu-field">
+                            <label>Tên đăng nhập</label>
+                            <input type="text" id="new-user-username" class="custom-input" placeholder="vd: quanly_bh_lk" required>
+                        </div>
+                        <div class="cu-field">
+                            <label>Mật khẩu</label>
+                            <input type="text" id="new-user-password" class="custom-input" placeholder="Nhập mật khẩu" required>
+                        </div>
+                        <div class="cu-field">
+                            <label>Tên hiển thị (Tùy chọn)</label>
+                            <input type="text" id="new-user-display" class="custom-input" placeholder="vd: Quản lý BH &amp; LK">
+                        </div>
+                        <div class="cu-field cu-action">
+                            <label style="opacity: 0;">Thêm</label>
+                            <button type="submit" class="primary-btn" style="width: 100%; justify-content: center;">
+                                <i data-lucide="user-plus" style="width: 14px; height: 14px;"></i> Tạo tài khoản
+                            </button>
+                        </div>
                     </div>
-                    <div class="push-summary-item">
-                        <span>Số tờ hóa đơn</span>
-                        <strong id="push-info-count">0 tờ</strong>
-                    </div>
-                    <div class="push-summary-item">
-                        <span>Tổng tiền</span>
-                        <strong id="push-info-amount" style="color: #059669;">0đ</strong>
-                    </div>
-                </div>
 
-                <div class="push-safety-banner">
-                    <i data-lucide="shield-check" style="width: 16px; height: 16px; flex-shrink: 0; color: #0284c7;"></i>
-                    <span>Tool chỉ tạo mới và bấm <strong>Lưu dữ liệu (Nháp)</strong> trên <code>app.easyinvoice.vn</code>. Sau khi xong sẽ mở sẵn trang Danh sách hóa đơn để bạn tự bấm <strong>Phát hành</strong>.</span>
-                </div>
-
-                <div id="push-local-offline-warn" class="push-offline-warn hidden">
-                    <i data-lucide="alert-circle" style="width: 16px; height: 16px; flex-shrink: 0; color: #dc2626;"></i>
-                    <div>
-                        <strong>Chưa bật Tool kết nối trên máy tính!</strong><br>
-                        Vui lòng chạy file <code>CHAY_AUTO_EASYINVOICE.bat</code> (hoặc <code>npm start</code> trong thư mục <code>posapp-order-web</code>) rồi thử lại.
+                    <div class="cu-branches-row">
+                        <span class="cu-branches-label">Chi nhánh được phép xuất (chọn 1, nhiều tiệm hoặc Admin):</span>
+                        <div class="cu-branches-checks" id="new-user-branches-group">
+                            <label class="branch-check-pill"><input type="checkbox" value="xuanloc"> Xuân Lộc H462</label>
+                            <label class="branch-check-pill"><input type="checkbox" value="longkhanh"> Long Khánh H062</label>
+                            <label class="branch-check-pill"><input type="checkbox" value="bienhoa"> Biên Hòa H095</label>
+                            <label class="branch-check-pill"><input type="checkbox" value="longthanh"> Long Thành H029</label>
+                            <label class="branch-check-pill"><input type="checkbox" value="leduan"> Lê Duẩn H207</label>
+                            <label class="branch-check-pill admin-pill"><input type="checkbox" id="new-user-is-admin" value="ALL"> 👑 Quyền Admin (Cả 5 tiệm)</label>
+                        </div>
                     </div>
-                </div>
+                </form>
 
-                <div id="push-progress-box" class="push-progress-box hidden">
-                    <div class="push-progress-top">
-                        <span id="push-progress-text">Đang chuẩn bị...</span>
-                        <strong id="push-progress-counter">0/0</strong>
-                    </div>
-                    <div class="push-progress-track">
-                        <div id="push-progress-fill" class="push-progress-fill" style="width: 0%;"></div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="push-modal-footer">
-                <button id="push-modal-open-login-btn" type="button" class="secondary-btn" title="Mở sẵn Chrome để đăng nhập EasyInvoice của chi nhánh này">
-                    <i data-lucide="log-in"></i> Mở Chrome Đăng Nhập Trước
-                </button>
-                <div style="display: flex; gap: 8px;">
-                    <button id="push-modal-cancel-btn" type="button" class="secondary-btn">Đóng</button>
-                    <button id="push-modal-confirm-btn" type="button" class="primary-btn push-easy-btn">
-                        <i data-lucide="play"></i> Bắt Đầu Đẩy Lên EasyInvoice
-                    </button>
+                <!-- Bảng danh sách tài khoản -->
+                <div class="users-table-wrapper">
+                    <table class="users-table">
+                        <thead>
+                            <tr>
+                                <th>Tên đăng nhập</th>
+                                <th>Tên hiển thị</th>
+                                <th>Chi nhánh / Quyền</th>
+                                <th style="text-align: center;">Trạng thái</th>
+                                <th style="text-align: right;">Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="users-manage-tbody"></tbody>
+                    </table>
                 </div>
             </div>
         </div>

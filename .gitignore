@@ -1,4 +1,7 @@
 node_modules/
 easyinvoice-profiles/
+export-history.json
+users.json
+.env
 .DS_Store
 *.log

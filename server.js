@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');
 const { startPushJob, openBranchSession, getJobStatus } = require('./easyinvoice-pusher');
+const { getSupabaseConfig } = require('./lib/supabase');
+const db = require('./lib/db');
 
 const PORT = 3000;
 
@@ -40,7 +42,7 @@ function readJsonBody(req) {
 const server = http.createServer(async (req, res) => {
     // CORS & Private Network Access headers (allows Vercel HTTPS page -> localhost:3000)
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
     res.setHeader('Access-Control-Allow-Private-Network', 'true');
 
@@ -51,6 +53,89 @@ const server = http.createServer(async (req, res) => {
     }
 
     const reqUrl = new URL(req.url, `http://localhost:${PORT}`);
+
+    // Auth Login API (Supabase or Local JSON fallback)
+    if (reqUrl.pathname === '/api/auth/login' && req.method === 'POST') {
+        try {
+            const payload = await readJsonBody(req);
+            const result = await db.authenticateUser(payload.username, payload.password);
+            res.writeHead(result.ok ? 200 : (result.status || 401), { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(result.ok ? { ok: true, user: result.user } : { ok: false, error: result.error }));
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+        return;
+    }
+
+    // Admin User Management API (/api/users)
+    if (reqUrl.pathname === '/api/users') {
+        try {
+            if (req.method === 'GET') {
+                const users = await db.listUsers();
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: true, users }));
+                return;
+            }
+            if (req.method === 'POST') {
+                const payload = await readJsonBody(req);
+                const result = await db.createUser(payload);
+                res.writeHead(result.ok ? 200 : (result.status || 400), { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify(result));
+                return;
+            }
+            if (req.method === 'PUT') {
+                const payload = await readJsonBody(req);
+                const result = await db.updateUser(payload);
+                res.writeHead(result.ok ? 200 : (result.status || 400), { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify(result));
+                return;
+            }
+            if (req.method === 'DELETE') {
+                const username = reqUrl.searchParams.get('username');
+                const result = await db.deleteUser(username);
+                res.writeHead(result.ok ? 200 : (result.status || 400), { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify(result));
+                return;
+            }
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+        return;
+    }
+
+    // Export History Database API (/api/export-history)
+    if (reqUrl.pathname === '/api/export-history') {
+        const branchKey = reqUrl.searchParams.get('branchKey') || 'xuanloc';
+        const date = reqUrl.searchParams.get('date') || '';
+        try {
+            if (req.method === 'GET') {
+                const batches = await db.listExportBatches(branchKey, date);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: true, batches }));
+                return;
+            }
+            if (req.method === 'POST') {
+                const payload = await readJsonBody(req);
+                const result = await db.addExportBatch({ branchKey, date, ...payload });
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: true, ...result }));
+                return;
+            }
+            if (req.method === 'DELETE') {
+                const batchId = reqUrl.searchParams.get('batchId');
+                const batches = await db.deleteExportBatch(branchKey, date, batchId);
+                res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+                res.end(JSON.stringify({ ok: true, batches }));
+                return;
+            }
+        } catch (err) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: err.message }));
+        }
+        return;
+    }
 
     // Local EasyInvoice Pusher Bridge Endpoints
     if (reqUrl.pathname === '/api/easyinvoice-ping') {
@@ -222,6 +307,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
     console.log(`=================================================`);
     console.log(`🚀 Server PosApp Web đang chạy tại: http://localhost:${PORT}`);
+    console.log(`🗄️ Database Mode: ${getSupabaseConfig().enabled ? "Supabase PostgreSQL (Online)" : "Local JSON Fallback (Chưa cấu hình .env Supabase)"}`);
     console.log(`=================================================`);
     // Auto open browser
     const startCmd = process.platform === 'win32' ? `start http://localhost:${PORT}` : `open http://localhost:${PORT}`;

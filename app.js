@@ -363,7 +363,8 @@ function debouncedUpdateEasyInvoiceSummary() {
     // Initialize Single Order Search & Export Events
     initSingleOrderEvents();
     initTabs();
-    initEasyInvoicePushUI();
+    initTimeSlotTracker();
+    initAuthSystem();
 }
 
 // In-memory Session Cache for instant branch switching
@@ -666,8 +667,10 @@ function parsePosAppOrdersJson(resData, branchName) {
             }
         });
 
+        const uniqueId = item.id ? String(item.id) : `${orderId}|${datetime}|${finalTotal}`;
         return {
             id: orderId,
+            uniqueId: uniqueId,
             customer: customer,
             datetime: datetime,
             seller: item.order_product_account_name || item.cashier_name || item.user_name || "Pos quán",
@@ -845,11 +848,13 @@ function parseTopSaleHtmlToOrders(html, branchName, dateStr) {
 }
 
 // Load and Render Orders Data
-function loadOrders(orders, subtext) {
+async function loadOrders(orders, subtext) {
     currentOrders = orders;
     expandedOrderIds.clear();
     
     document.getElementById('stat-orders-sub').innerText = subtext || `Cập nhật lúc ${new Date().toLocaleTimeString('vi-VN')}`;
+
+    await loadExportHistoryForCurrentSelection();
 
     const searchHint = document.getElementById('search-status-hint');
     if (searchHint) {
@@ -868,6 +873,8 @@ function applyFilters() {
     const search = searchEl ? searchEl.value.toLowerCase().trim() : '';
     const statusEl = document.getElementById('status-filter');
     const statusVal = statusEl ? statusEl.value : 'all';
+    const skipExportedEl = document.getElementById('skip-exported-checkbox');
+    const skipExported = skipExportedEl ? skipExportedEl.checked : true;
 
     filteredOrders = currentOrders.filter(order => {
         const matchesSearch = !search || 
@@ -877,10 +884,14 @@ function applyFilters() {
             order.items.some(i => i.name.toLowerCase().includes(search));
         
         const matchesStatus = statusVal === 'all' || order.statusType === statusVal;
+        const matchesSlot = orderMatchesTimeSlot(order, activeTimeSlot);
+        const isExported = exportedOrderMap.has(getOrderTrackingKey(order));
+        const matchesExported = (activeTimeSlot === 'unexported') ? !isExported : (!skipExported || !isExported);
 
-        return matchesSearch && matchesStatus;
+        return matchesSearch && matchesStatus && matchesSlot && matchesExported;
     });
 
+    renderExportProgressSummary();
     renderKPIs();
     renderOrdersTable();
 }
@@ -1472,10 +1483,34 @@ function exportToEasyInvoiceExcel() {
             }
         }
 
-        const filename = `${branchPrefix}_${dateFilename}.xlsx`;
+        const slotPrefixMap = {
+            unexported: 'ChuaXuat',
+            slot11: 'Dot11h',
+            slot15: 'Dot15h',
+            slot17: 'Dot17h',
+            slot20: 'Dot20h',
+            slot22: 'Dot22h',
+            all: 'CaNgay'
+        };
+        const slotTag = slotPrefixMap[activeTimeSlot] || 'DotXuat';
+        const filename = `${branchPrefix}_${slotTag}_${dateFilename}.xlsx`;
         downloadExcelWorkbook(wb, filename);
 
         const uniqueHDs = new Set(exportRows.map(r => r['MaHD(*)'] || r.MaHD)).size;
+        const totalBatchCups = filteredOrders.reduce((s, o) => s + Number(o.totalCups || 0), 0);
+        const totalBatchRev = filteredOrders.reduce((s, o) => s + Number(o.finalTotal || 0), 0);
+
+        recordExportBatch({
+            slotKey: activeTimeSlot,
+            slotLabel: getSlotDisplayName(activeTimeSlot),
+            orderIds: filteredOrders.map(o => getOrderTrackingKey(o)),
+            totalOrders: filteredOrders.length,
+            totalCups: totalBatchCups,
+            totalRevenue: totalBatchRev,
+            hdCount: uniqueHDs,
+            type: 'batch'
+        });
+
         showToast(`Đã tổng hợp ${allItemsList.length} dòng sản phẩm thành ${uniqueHDs} Hóa Đơn (HD1 -> HD${uniqueHDs}) và xuất file ${filename} thành công!`, "success");
     } catch (err) {
         console.error("Lỗi xuất EasyInvoice:", err);
@@ -2067,6 +2102,17 @@ function exportSingleOrderToEasyInvoice() {
 
         downloadExcelWorkbook(wb, filename);
 
+        recordExportBatch({
+            slotKey: 'single',
+            slotLabel: `Đơn lẻ #${selectedSingleOrder.id}`,
+            orderIds: [getOrderTrackingKey(selectedSingleOrder)],
+            totalOrders: 1,
+            totalCups: Number(selectedSingleOrder.totalCups || 0),
+            totalRevenue: Number(selectedSingleOrder.finalTotal || 0),
+            hdCount: 1,
+            type: 'single'
+        });
+
         showToast(`Đã xuất thành công hóa đơn #${selectedSingleOrder.id} (${selectedSingleOrder.totalCups} ly - ${selectedSingleOrder.finalTotal.toLocaleString('vi-VN')}đ)!`, "success");
     } catch (err) {
         console.error("Lỗi xuất hóa đơn đơn lẻ:", err);
@@ -2255,10 +2301,14 @@ function renderSingleOrdersTable(ordersToDisplay) {
         if (o.datetime) {
             timeStr = o.datetime.includes(' ') ? o.datetime.split(' ')[1] : o.datetime;
         }
+        const exportedBatchLabel = exportedOrderMap.get(getOrderTrackingKey(o));
+        const exportedTagHtml = exportedBatchLabel
+            ? `<span class="exported-order-badge" title="Đơn này đã được xuất trước đó">✅ Đã xuất (${escapeHtml(exportedBatchLabel)})</span>`
+            : '';
         rowsHtml += `
             <tr class="order-table-row" data-order-id="${escapeHtml(o.id)}">
                 <td style="color: #64748b; font-size: 12px; font-weight: 500;">${timeStr}</td>
-                <td><strong class="order-code-badge">#${escapeHtml(o.id)}</strong></td>
+                <td><strong class="order-code-badge">#${escapeHtml(o.id)}</strong>${exportedTagHtml}</td>
                 <td><span style="font-weight: 500;">${escapeHtml(o.customer || 'Khách lẻ')}</span></td>
                 <td style="text-align: center;"><span class="cups-pill">${o.totalCups || 0} ly</span></td>
                 <td style="text-align: right; font-weight: 700; color: #0284c7;">${(o.finalTotal || 0).toLocaleString('vi-VN')}đ</td>
@@ -2286,230 +2336,650 @@ window.switchMainTab = switchMainTab;
 
 
 // ============================================================
-// 🚀 EASYINVOICE AUTO-PUSH (DRAFT CREATION ONLY)
+// ⏱️ TIME-SLOT EXPORT TRACKER & HISTORY (11h / 15h / 20h / 22h)
 // ============================================================
 
-let pendingPushPayload = null;
-let pushPollTimer = null;
+let activeTimeSlot = 'unexported';
+let currentExportBatches = [];
+let exportedOrderMap = new Map(); // trackingKey -> slotLabel
 
-function getLocalPusherBaseUrl() {
+function getOrderTrackingKey(order) {
+    if (!order) return "";
+    return String(order.uniqueId || `${order.id}|${order.datetime || ""}|${order.finalTotal || 0}`);
+}
+
+function getSlotDisplayName(slotKey) {
+    const names = {
+        unexported: 'Đơn chưa xuất',
+        slot11: 'Đợt 11h (đến 11:00)',
+        slot15: 'Đợt 15h (đến 15:00)',
+        slot17: 'Đợt 17h (đến 17:00)',
+        slot20: 'Đợt 20h (đến 20:00)',
+        slot22: 'Đợt 22h (cuối ngày)',
+        all: 'Cả ngày'
+    };
+    return names[slotKey] || 'Đợt xuất';
+}
+
+function getOrderMinutesOfDay(order) {
+    if (!order || !order.datetime) return null;
+    const match = String(order.datetime).match(/(\d{1,2}):(\d{2})/);
+    if (!match) return null;
+    return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function orderMatchesTimeSlot(order, slotKey) {
+    if (!slotKey || slotKey === 'all' || slotKey === 'unexported' || slotKey === 'slot22') return true;
+    const mins = getOrderMinutesOfDay(order);
+    if (mins === null) return true;
+    if (slotKey === 'slot11') return mins < 11 * 60;
+    if (slotKey === 'slot15') return mins < 15 * 60;
+    if (slotKey === 'slot17') return mins < 17 * 60;
+    if (slotKey === 'slot20') return mins < 20 * 60;
+    return true;
+}
+
+function getHistoryApiBaseUrl() {
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
         return '';
     }
     return 'http://localhost:3000';
 }
 
-function initEasyInvoicePushUI() {
-    const pushDailyBtn = document.getElementById('push-easyinvoice-btn');
-    const pushSingleBtn = document.getElementById('push-single-easyinvoice-btn');
-    const closeBtn = document.getElementById('push-modal-close-btn');
-    const cancelBtn = document.getElementById('push-modal-cancel-btn');
-    const confirmBtn = document.getElementById('push-modal-confirm-btn');
-    const openLoginBtn = document.getElementById('push-modal-open-login-btn');
+function getLocalHistoryStorageKey(branchKey, dateStr) {
+    return `posapp_export_history_${branchKey}_${dateStr}`;
+}
 
-    if (pushDailyBtn) {
-        pushDailyBtn.addEventListener('click', () => openEasyInvoicePushModal('daily'));
+function rebuildExportedOrderMap() {
+    exportedOrderMap = new Map();
+    currentExportBatches.forEach(batch => {
+        (batch.orderIds || []).forEach(id => {
+            exportedOrderMap.set(String(id), batch.slotLabel || 'Đã xuất');
+        });
+    });
+}
+
+async function loadExportHistoryForCurrentSelection() {
+    const branchKey = document.getElementById('branch-select')?.value || 'xuanloc';
+    const dateStr = document.getElementById('date-input')?.value || '';
+    const storageKey = getLocalHistoryStorageKey(branchKey, dateStr);
+
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/export-history?branchKey=${encodeURIComponent(branchKey)}&date=${encodeURIComponent(dateStr)}`);
+        if (res.ok) {
+            const data = await res.json();
+            currentExportBatches = Array.isArray(data.batches) ? data.batches : [];
+            localStorage.setItem(storageKey, JSON.stringify(currentExportBatches));
+        } else {
+            throw new Error('Server offline');
+        }
+    } catch (_) {
+        try {
+            currentExportBatches = JSON.parse(localStorage.getItem(storageKey) || '[]');
+        } catch (__) {
+            currentExportBatches = [];
+        }
     }
-    if (pushSingleBtn) {
-        pushSingleBtn.addEventListener('click', () => openEasyInvoicePushModal('single'));
+
+    rebuildExportedOrderMap();
+    renderExportProgressSummary();
+}
+
+async function recordExportBatch(batchInput) {
+    const branchKey = document.getElementById('branch-select')?.value || 'xuanloc';
+    const dateStr = document.getElementById('date-input')?.value || '';
+    const storageKey = getLocalHistoryStorageKey(branchKey, dateStr);
+
+    const newBatch = {
+        batchId: `batch_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        exportedAt: new Date().toLocaleTimeString('vi-VN', { hour12: false }),
+        exportedBy: currentLoggedInUser ? currentLoggedInUser.username : 'system',
+        ...batchInput
+    };
+
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/export-history`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ branchKey, date: dateStr, ...newBatch })
+        });
+        if (res.ok) {
+            const data = await res.json();
+            currentExportBatches = Array.isArray(data.batches) ? data.batches : [...currentExportBatches, newBatch];
+        } else {
+            currentExportBatches.push(newBatch);
+        }
+    } catch (_) {
+        currentExportBatches.push(newBatch);
     }
-    if (closeBtn) {
-        closeBtn.addEventListener('click', closeEasyInvoicePushModal);
-    }
-    if (cancelBtn) {
-        cancelBtn.addEventListener('click', closeEasyInvoicePushModal);
-    }
-    if (confirmBtn) {
-        confirmBtn.addEventListener('click', startEasyInvoicePush);
-    }
-    if (openLoginBtn) {
-        openLoginBtn.addEventListener('click', openEasyInvoiceLoginTab);
+
+    try {
+        localStorage.setItem(storageKey, JSON.stringify(currentExportBatches));
+    } catch (_) {}
+
+    rebuildExportedOrderMap();
+    applyFilters();
+    if (typeof renderSingleOrdersTable === 'function') {
+        renderSingleOrdersTable(currentOrders);
     }
 }
 
-async function openEasyInvoicePushModal(mode) {
-    let exportRows = [];
-    if (mode === 'single') {
-        const built = buildSingleOrderExportRows();
-        if (!built) return;
-        exportRows = built.exportRows;
-    } else {
-        if (!filteredOrders || filteredOrders.length === 0) {
-            showToast("Vui lòng nhấn 'Lấy Dữ Liệu' trước khi đẩy lên EasyInvoice!", "error");
-            return;
+async function undoExportBatch(batchId) {
+    const branchKey = document.getElementById('branch-select')?.value || 'xuanloc';
+    const dateStr = document.getElementById('date-input')?.value || '';
+    const storageKey = getLocalHistoryStorageKey(branchKey, dateStr);
+
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/export-history?branchKey=${encodeURIComponent(branchKey)}&date=${encodeURIComponent(dateStr)}&batchId=${encodeURIComponent(batchId)}`, {
+            method: 'DELETE'
+        });
+        if (res.ok) {
+            const data = await res.json();
+            currentExportBatches = Array.isArray(data.batches) ? data.batches : [];
+        } else {
+            throw new Error('Delete failed');
         }
-        const prepared = prepareEasyInvoiceData();
-        exportRows = prepared.exportRows || [];
+    } catch (_) {
+        currentExportBatches = batchId === 'ALL'
+            ? []
+            : currentExportBatches.filter(b => b.batchId !== batchId);
     }
 
-    if (!exportRows || exportRows.length === 0) {
-        showToast("Không có dòng hàng hóa hợp lệ nào để đẩy lên EasyInvoice!", "error");
-        return;
+    try {
+        localStorage.setItem(storageKey, JSON.stringify(currentExportBatches));
+    } catch (_) {}
+
+    rebuildExportedOrderMap();
+    applyFilters();
+    if (typeof renderSingleOrdersTable === 'function') {
+        renderSingleOrdersTable(currentOrders);
     }
+    showToast(batchId === 'ALL' ? 'Đã xóa toàn bộ dấu đã xuất hôm nay!' : 'Đã hoàn tác đợt xuất — các đơn trong đợt này đã quay lại danh sách chưa xuất!', 'info');
+}
+
+function renderExportProgressSummary() {
+    const allOrders = currentOrders || [];
+    let expOrders = 0, expCups = 0, expMoney = 0;
+    let remOrders = 0, remCups = 0, remMoney = 0;
+    let totOrders = allOrders.length, totCups = 0, totMoney = 0;
+
+    allOrders.forEach(o => {
+        const cups = Number(o.totalCups || 0);
+        const money = Number(o.finalTotal || 0);
+        totCups += cups;
+        totMoney += money;
+
+        if (exportedOrderMap.has(getOrderTrackingKey(o))) {
+            expOrders += 1;
+            expCups += cups;
+            expMoney += money;
+        } else {
+            remOrders += 1;
+            remCups += cups;
+            remMoney += money;
+        }
+    });
 
     const branchSelect = document.getElementById('branch-select');
     const branchKey = branchSelect ? branchSelect.value : 'xuanloc';
-    const branchName = (branchKey !== 'custom' && BRANCH_PRESETS[branchKey])
-        ? BRANCH_PRESETS[branchKey].name
-        : 'Chi nhánh tùy chỉnh';
+    const branchName = (branchKey !== 'custom' && BRANCH_PRESETS[branchKey]) ? BRANCH_PRESETS[branchKey].name : 'Tùy chỉnh';
 
-    const uniqueHDs = new Set(exportRows.map(r => r['MaHD(*)'] || r.MaHD)).size;
-    const totalAmount = exportRows.reduce((sum, r) => sum + Number(r['ThanhTien(*)'] ?? r.ThanhTien ?? 0), 0);
-
-    pendingPushPayload = {
-        mode,
-        branchKey,
-        branchName,
-        rows: exportRows,
-        totalInvoices: uniqueHDs,
-        totalAmount
+    const setTxt = (id, txt) => {
+        const el = document.getElementById(id);
+        if (el) el.innerText = txt;
     };
 
-    const infoBranch = document.getElementById('push-info-branch');
-    const infoCount = document.getElementById('push-info-count');
-    const infoAmount = document.getElementById('push-info-amount');
-    const progressBox = document.getElementById('push-progress-box');
-    const offlineWarn = document.getElementById('push-local-offline-warn');
-    const confirmBtn = document.getElementById('push-modal-confirm-btn');
-    const openLoginBtn = document.getElementById('push-modal-open-login-btn');
+    setTxt('progress-exported-batches', `${currentExportBatches.length} đợt`);
+    setTxt('progress-exported-money', `${expMoney.toLocaleString('vi-VN')}đ`);
+    setTxt('progress-exported-detail', `${expOrders} đơn • ${expCups} ly`);
 
-    if (infoBranch) infoBranch.innerText = branchName;
-    if (infoCount) infoCount.innerText = `${uniqueHDs} tờ`;
-    if (infoAmount) infoAmount.innerText = `${totalAmount.toLocaleString('vi-VN')}đ`;
-    if (progressBox) progressBox.classList.add('hidden');
-    if (offlineWarn) offlineWarn.classList.add('hidden');
+    setTxt('progress-remaining-money', `${remMoney.toLocaleString('vi-VN')}đ`);
+    setTxt('progress-remaining-detail', `${remOrders} đơn • ${remCups} ly`);
 
-    if (confirmBtn) {
-        confirmBtn.disabled = false;
-        confirmBtn.innerHTML = `<i data-lucide="play"></i> Bắt Đầu Đẩy Lên EasyInvoice`;
+    setTxt('progress-total-branch', branchName);
+    setTxt('progress-total-money', `${totMoney.toLocaleString('vi-VN')}đ`);
+    setTxt('progress-total-detail', `${totOrders} đơn • ${totCups} ly`);
+
+    const historyBox = document.getElementById('export-history-box');
+    const historyList = document.getElementById('export-history-list');
+    if (historyBox && historyList) {
+        if (currentExportBatches.length === 0) {
+            historyBox.classList.add('hidden');
+            historyList.innerHTML = '';
+        } else {
+            historyBox.classList.remove('hidden');
+            historyList.innerHTML = currentExportBatches.map(b => `
+                <div class="history-item-row">
+                    <div class="history-item-info">
+                        <span class="history-slot-tag">✅ ${escapeHtml(b.slotLabel || 'Đợt xuất')}</span>
+                        <span style="color: #64748b;">Lúc <strong>${escapeHtml(b.exportedAt || '--:--')}</strong>${b.exportedBy ? ` • bởi <strong style="color: #0284c7;">${escapeHtml(b.exportedBy)}</strong>` : ''}</span>
+                        <span><strong>${b.totalOrders || 0}</strong> đơn • <strong>${b.totalCups || 0}</strong> ly • <strong style="color: #059669;">${Number(b.totalRevenue || 0).toLocaleString('vi-VN')}đ</strong> (${b.hdCount || 1} tờ HĐ)</span>
+                    </div>
+                    <button type="button" class="history-undo-btn" onclick="undoExportBatch('${escapeHtml(b.batchId)}')">
+                        Hoàn tác
+                    </button>
+                </div>
+            `).join('');
+        }
     }
-    if (openLoginBtn) openLoginBtn.disabled = false;
+}
 
-    const modal = document.getElementById('easyinvoice-push-modal');
-    if (modal) modal.classList.remove('hidden');
+function initTimeSlotTracker() {
+    const pillsContainer = document.getElementById('timeslot-pills');
+    const skipCheckbox = document.getElementById('skip-exported-checkbox');
+    const clearAllBtn = document.getElementById('clear-all-history-btn');
+
+    if (pillsContainer) {
+        pillsContainer.querySelectorAll('.slot-pill').forEach(btn => {
+            btn.addEventListener('click', () => {
+                pillsContainer.querySelectorAll('.slot-pill').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                activeTimeSlot = btn.getAttribute('data-slot') || 'unexported';
+                applyFilters();
+            });
+        });
+    }
+
+    if (skipCheckbox) {
+        skipCheckbox.addEventListener('change', () => {
+            applyFilters();
+        });
+    }
+
+    if (clearAllBtn) {
+        clearAllBtn.addEventListener('click', () => {
+            if (confirm('Bạn có chắc muốn xóa toàn bộ dấu đã xuất hôm nay của chi nhánh này không?')) {
+                undoExportBatch('ALL');
+            }
+        });
+    }
+}
+
+window.undoExportBatch = undoExportBatch;
+
+
+// ============================================================
+// 🔐 AUTHENTICATION & ROLE-BASED BRANCH LOCK (5 SHOPS + ADMIN)
+// ============================================================
+
+let currentLoggedInUser = null;
+const AUTH_STORAGE_KEY = 'ngogia_pos_user_session';
+
+function initAuthSystem() {
+    const loginForm = document.getElementById('login-form');
+    const logoutBtn = document.getElementById('logout-btn');
+    const demoChips = document.querySelectorAll('.demo-chip');
+
+    demoChips.forEach(chip => {
+        chip.addEventListener('click', () => {
+            const u = chip.getAttribute('data-user') || '';
+            const p = chip.getAttribute('data-pass') || '';
+            const uInput = document.getElementById('login-username');
+            const pInput = document.getElementById('login-password');
+            if (uInput) uInput.value = u;
+            if (pInput) pInput.value = p;
+            if (loginForm) loginForm.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+        });
+    });
+
+    if (loginForm) {
+        loginForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('login-username')?.value.trim() || '';
+            const password = document.getElementById('login-password')?.value || '';
+            const remember = document.getElementById('login-remember-checkbox')?.checked;
+            const errEl = document.getElementById('login-error-msg');
+            const submitBtn = document.getElementById('login-submit-btn');
+
+            if (errEl) errEl.classList.add('hidden');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const res = await fetch(`${getHistoryApiBaseUrl()}/api/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok || !data.user) {
+                    throw new Error(data.error || 'Sai tên đăng nhập hoặc mật khẩu!');
+                }
+
+                if (remember) {
+                    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
+                } else {
+                    sessionStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(data.user));
+                }
+
+                applyUserSession(data.user);
+            } catch (err) {
+                if (errEl) {
+                    errEl.innerText = err.message;
+                    errEl.classList.remove('hidden');
+                }
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        });
+    }
+
+    if (logoutBtn) {
+        logoutBtn.addEventListener('click', logoutUser);
+    }
+
+    initUsersManageModal();
+
+    // Restore saved session if present
+    try {
+        const saved = localStorage.getItem(AUTH_STORAGE_KEY) || sessionStorage.getItem(AUTH_STORAGE_KEY);
+        if (saved) {
+            const user = JSON.parse(saved);
+            if (user && user.username) {
+                applyUserSession(user);
+                return;
+            }
+        }
+    } catch (_) {}
+
+    // Not logged in -> show login screen
+    showLoginScreen();
+}
+
+function showLoginScreen() {
+    const loginScreen = document.getElementById('login-screen');
+    const appContainer = document.getElementById('app-main-container');
+    if (loginScreen) loginScreen.classList.remove('hidden');
+    if (appContainer) appContainer.classList.add('hidden');
+    lucide.createIcons();
+}
+
+function applyUserSession(user) {
+    currentLoggedInUser = user;
+
+    const loginScreen = document.getElementById('login-screen');
+    const appContainer = document.getElementById('app-main-container');
+    if (loginScreen) loginScreen.classList.add('hidden');
+    if (appContainer) appContainer.classList.remove('hidden');
+
+    const allowedBranches = Array.isArray(user.branches) && user.branches.length > 0
+        ? user.branches
+        : (user.branchKey ? [user.branchKey] : ['xuanloc']);
+    const isAllBranches = user.role === 'admin' || allowedBranches.includes('ALL');
+
+    const badge = document.getElementById('user-session-badge');
+    const roleEl = document.getElementById('user-badge-role');
+    const nameEl = document.getElementById('user-badge-name');
+    const manageUsersBtn = document.getElementById('manage-users-btn');
+    if (badge) badge.classList.remove('hidden');
+    if (roleEl) {
+        roleEl.innerText = isAllBranches
+            ? '👑 ADMIN'
+            : (allowedBranches.length > 1 ? `🏪 ${allowedBranches.length} CHI NHÁNH` : '🏪 CHI NHÁNH');
+    }
+    if (nameEl) nameEl.innerText = user.username;
+    if (manageUsersBtn) {
+        if (user.role === 'admin') {
+            manageUsersBtn.classList.remove('hidden');
+        } else {
+            manageUsersBtn.classList.add('hidden');
+        }
+    }
+
+    const branchSelect = document.getElementById('branch-select');
+    const customCredsRow = document.getElementById('custom-creds-row');
+
+    if (branchSelect) {
+        Array.from(branchSelect.options).forEach(opt => {
+            if (isAllBranches) {
+                opt.hidden = false;
+                opt.disabled = false;
+            } else {
+                const allowed = allowedBranches.includes(opt.value);
+                opt.hidden = !allowed;
+                opt.disabled = !allowed;
+            }
+        });
+
+        if (isAllBranches) {
+            branchSelect.disabled = false;
+            branchSelect.title = 'Tài khoản Admin: Xem & xuất được cả 5 chi nhánh';
+        } else {
+            if (!allowedBranches.includes(branchSelect.value)) {
+                branchSelect.value = allowedBranches[0];
+            }
+            branchSelect.disabled = allowedBranches.length <= 1;
+            branchSelect.title = allowedBranches.length <= 1
+                ? `Tài khoản ${user.username} chỉ được phép xuất cho ${user.displayName}`
+                : `Tài khoản ${user.username} được phép chuyển đổi giữa ${allowedBranches.length} chi nhánh`;
+            if (customCredsRow) customCredsRow.classList.add('hidden');
+        }
+    }
+
     lucide.createIcons();
 
-    // Ping local EasyInvoice pusher bridge
-    const baseUrl = getLocalPusherBaseUrl();
-    try {
-        const res = await fetch(`${baseUrl}/api/easyinvoice-ping`, { method: 'GET' });
-        if (!res.ok) throw new Error('Offline');
-    } catch (_) {
-        if (offlineWarn) offlineWarn.classList.remove('hidden');
-        if (confirmBtn) confirmBtn.disabled = true;
-        if (openLoginBtn) openLoginBtn.disabled = true;
+    // Auto-fetch data for the active branch on login
+    if (typeof handleFetchData === 'function') {
+        handleFetchData(false);
     }
 }
 
-function closeEasyInvoicePushModal() {
-    if (pushPollTimer) {
-        clearInterval(pushPollTimer);
-        pushPollTimer = null;
-    }
-    const modal = document.getElementById('easyinvoice-push-modal');
-    if (modal) modal.classList.add('hidden');
+function logoutUser() {
+    currentLoggedInUser = null;
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_STORAGE_KEY);
+
+    const branchSelect = document.getElementById('branch-select');
+    if (branchSelect) branchSelect.disabled = false;
+
+    const uInput = document.getElementById('login-username');
+    const pInput = document.getElementById('login-password');
+    if (uInput) uInput.value = '';
+    if (pInput) pInput.value = '';
+
+    showLoginScreen();
 }
 
-async function openEasyInvoiceLoginTab() {
-    if (!pendingPushPayload) return;
-    const baseUrl = getLocalPusherBaseUrl();
-    const openBtn = document.getElementById('push-modal-open-login-btn');
-    if (openBtn) openBtn.disabled = true;
 
-    try {
-        const res = await fetch(`${baseUrl}/api/easyinvoice-open`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ branchKey: pendingPushPayload.branchKey })
+// ============================================================
+// 👥 ADMIN ACCOUNT MANAGEMENT MODAL LOGIC
+// ============================================================
+
+function initUsersManageModal() {
+    const openBtn = document.getElementById('manage-users-btn');
+    const closeBtn = document.getElementById('users-modal-close-btn');
+    const createForm = document.getElementById('create-user-form');
+
+    if (openBtn) {
+        openBtn.addEventListener('click', openUsersManageModal);
+    }
+    if (closeBtn) {
+        closeBtn.addEventListener('click', () => {
+            document.getElementById('users-manage-modal')?.classList.add('hidden');
         });
-        if (!res.ok) throw new Error('Không mở được cửa sổ Chrome');
-        showToast(`Đã mở Chrome cho ${pendingPushPayload.branchName}. Hãy đăng nhập nếu chưa đăng nhập nhé!`, "info");
-    } catch (err) {
-        showToast("Chưa kết nối được Tool trên máy tính (hãy chạy CHAY_AUTO_EASYINVOICE.bat)!", "error");
-    } finally {
-        if (openBtn) openBtn.disabled = false;
     }
-}
-
-async function startEasyInvoicePush() {
-    if (!pendingPushPayload) return;
-
-    const baseUrl = getLocalPusherBaseUrl();
-    const confirmBtn = document.getElementById('push-modal-confirm-btn');
-    const progressBox = document.getElementById('push-progress-box');
-    const progressText = document.getElementById('push-progress-text');
-    const progressCounter = document.getElementById('push-progress-counter');
-    const progressFill = document.getElementById('push-progress-fill');
-
-    if (confirmBtn) {
-        confirmBtn.disabled = true;
-        confirmBtn.innerHTML = `<i data-lucide="loader-2" class="animate-spin"></i> Đang đẩy...`;
-        lucide.createIcons();
-    }
-    if (progressBox) progressBox.classList.remove('hidden');
-    if (progressText) progressText.innerText = 'Đang khởi chạy trình duyệt Chrome...';
-    if (progressCounter) progressCounter.innerText = `0/${pendingPushPayload.totalInvoices}`;
-    if (progressFill) progressFill.style.width = '5%';
-
-    try {
-        const res = await fetch(`${baseUrl}/api/easyinvoice-push`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                branchKey: pendingPushPayload.branchKey,
-                branchName: pendingPushPayload.branchName,
-                rows: pendingPushPayload.rows
-            })
-        });
-
-        const job = await res.json();
-        if (!res.ok || !job.jobId) {
-            throw new Error(job.error || 'Không thể bắt đầu đẩy hóa đơn');
-        }
-
-        if (pushPollTimer) clearInterval(pushPollTimer);
-        pushPollTimer = setInterval(async () => {
-            try {
-                const statusRes = await fetch(`${baseUrl}/api/easyinvoice-status?jobId=${encodeURIComponent(job.jobId)}`);
-                if (!statusRes.ok) return;
-                const st = await statusRes.json();
-
-                const total = st.totalInvoices || 1;
-                const done = st.completedInvoices || 0;
-                const pct = st.status === 'done' ? 100 : Math.max(8, Math.round((done / total) * 100));
-
-                if (progressText) progressText.innerText = st.message || 'Đang xử lý...';
-                if (progressCounter) progressCounter.innerText = `${done}/${total}`;
-                if (progressFill) progressFill.style.width = `${pct}%`;
-
-                if (st.status === 'done') {
-                    clearInterval(pushPollTimer);
-                    pushPollTimer = null;
-                    if (confirmBtn) {
-                        confirmBtn.disabled = false;
-                        confirmBtn.innerHTML = `<i data-lucide="check-circle"></i> Hoàn tất! Đẩy lại nếu cần`;
-                        lucide.createIcons();
-                    }
-                    showToast(st.message, "success");
-                } else if (st.status === 'error') {
-                    clearInterval(pushPollTimer);
-                    pushPollTimer = null;
-                    if (confirmBtn) {
-                        confirmBtn.disabled = false;
-                        confirmBtn.innerHTML = `<i data-lucide="rotate-cw"></i> Thử lại`;
-                        lucide.createIcons();
-                    }
-                    showToast(st.message || 'Có lỗi khi đẩy lên EasyInvoice', "error");
+    if (createForm) {
+        const adminCheck = document.getElementById('new-user-is-admin');
+        const branchGroup = document.getElementById('new-user-branches-group');
+        if (adminCheck && branchGroup) {
+            adminCheck.addEventListener('change', () => {
+                if (adminCheck.checked) {
+                    branchGroup.querySelectorAll('input[type="checkbox"]:not(#new-user-is-admin)').forEach(cb => {
+                        cb.checked = true;
+                    });
                 }
-            } catch (_) {}
-        }, 700);
-    } catch (err) {
-        if (progressText) progressText.innerText = `Lỗi: ${err.message}`;
-        if (confirmBtn) {
-            confirmBtn.disabled = false;
-            confirmBtn.innerHTML = `<i data-lucide="rotate-cw"></i> Thử lại`;
-            lucide.createIcons();
+            });
         }
-        showToast(err.message, "error");
+
+        createForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('new-user-username')?.value.trim() || '';
+            const password = document.getElementById('new-user-password')?.value.trim() || '';
+            const displayName = document.getElementById('new-user-display')?.value.trim() || '';
+            const isAdmin = Boolean(document.getElementById('new-user-is-admin')?.checked);
+            const checkedBoxes = Array.from(document.querySelectorAll('#new-user-branches-group input[type="checkbox"]:checked'));
+            const branches = isAdmin ? ['ALL'] : checkedBoxes.map(cb => cb.value).filter(v => v !== 'ALL');
+
+            if (branches.length === 0) {
+                showToast('Vui lòng tick chọn ít nhất 1 chi nhánh được phép xuất!', 'error');
+                return;
+            }
+
+            try {
+                const res = await fetch(`${getHistoryApiBaseUrl()}/api/users`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password, branches, isAdmin, displayName })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    throw new Error(data.error || 'Không thể tạo tài khoản');
+                }
+                createForm.reset();
+                showToast(`Đã tạo tài khoản "${username}" thành công!`, 'success');
+                await loadAndRenderUsersTable();
+            } catch (err) {
+                showToast(err.message, 'error');
+            }
+        });
     }
 }
+
+async function openUsersManageModal() {
+    if (!currentLoggedInUser || currentLoggedInUser.role !== 'admin') return;
+    document.getElementById('users-manage-modal')?.classList.remove('hidden');
+    await loadAndRenderUsersTable();
+    lucide.createIcons();
+}
+
+async function loadAndRenderUsersTable() {
+    const tbody = document.getElementById('users-manage-tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:16px;">Đang tải danh sách tài khoản...</td></tr>';
+
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/users`);
+        const data = await res.json();
+        const users = data.users || [];
+
+        const branchNameMap = {
+            ALL: '👑 Admin (Cả 5 tiệm)',
+            xuanloc: 'Xuân Lộc H462',
+            longkhanh: 'Long Khánh H062',
+            bienhoa: 'Biên Hòa H095',
+            longthanh: 'Long Thành H029',
+            leduan: 'Lê Duẩn H207'
+        };
+
+        tbody.innerHTML = users.map(u => {
+            const isRootAdmin = u.username === 'admin';
+            const userBranches = Array.isArray(u.branches) && u.branches.length > 0 ? u.branches : [u.branchKey || 'xuanloc'];
+            const branchLabel = userBranches.map(b => branchNameMap[b] || b).join(', ');
+            const statusPill = u.active
+                ? '<span class="user-status-pill active">Đang hoạt động</span>'
+                : '<span class="user-status-pill locked">Đã khóa</span>';
+
+            return `
+                <tr>
+                    <td><strong>${escapeHtml(u.username)}</strong></td>
+                    <td>${escapeHtml(u.displayName || u.username)}</td>
+                    <td>${escapeHtml(branchLabel)}</td>
+                    <td style="text-align: center;">${statusPill}</td>
+                    <td style="text-align: right; white-space: nowrap;">
+                        <button type="button" class="u-action-btn" onclick="adminChangeUserPassword('${escapeHtml(u.username)}')">Đổi MK</button>
+                        ${isRootAdmin ? '' : `
+                            <button type="button" class="u-action-btn" onclick="adminEditUserBranches('${escapeHtml(u.username)}', '${escapeHtml(userBranches.join(','))}')">Sửa tiệm</button>
+                            <button type="button" class="u-action-btn" onclick="adminToggleUserActive('${escapeHtml(u.username)}', ${!u.active})">${u.active ? 'Khóa' : 'Mở khóa'}</button>
+                            <button type="button" class="u-action-btn danger" onclick="adminDeleteUser('${escapeHtml(u.username)}')">Xóa</button>
+                        `}
+                    </td>
+                </tr>
+            `;
+        }).join('');
+    } catch (err) {
+        tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#dc2626; padding:16px;">Lỗi tải danh sách: ${escapeHtml(err.message)}</td></tr>`;
+    }
+}
+
+async function adminChangeUserPassword(username) {
+    const newPass = prompt(`Nhập mật khẩu mới cho tài khoản "${username}":`);
+    if (!newPass || !newPass.trim()) return;
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/users`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, password: newPass.trim() })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi đổi mật khẩu');
+        showToast(`Đã đổi mật khẩu cho "${username}" thành công!`, 'success');
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function adminToggleUserActive(username, nextActive) {
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/users`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, active: nextActive })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi cập nhật trạng thái');
+        showToast(nextActive ? `Đã mở khóa tài khoản "${username}"` : `Đã khóa tài khoản "${username}"`, 'info');
+        await loadAndRenderUsersTable();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+async function adminDeleteUser(username) {
+    if (!confirm(`Bạn có chắc muốn xóa tài khoản "${username}" không?`)) return;
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/users?username=${encodeURIComponent(username)}`, {
+            method: 'DELETE'
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi xóa tài khoản');
+        showToast(`Đã xóa tài khoản "${username}"`, 'info');
+        await loadAndRenderUsersTable();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.adminChangeUserPassword = adminChangeUserPassword;
+window.adminToggleUserActive = adminToggleUserActive;
+window.adminDeleteUser = adminDeleteUser;
+
+async function adminEditUserBranches(username, currentCsv) {
+    const input = prompt(
+        `Nhập các mã chi nhánh cho tài khoản "${username}" (cách nhau bằng dấu phẩy):\n` +
+        `Các mã hợp lệ: xuanloc, longkhanh, bienhoa, longthanh, leduan, hoặc ALL\n` +
+        `Ví dụ xuất 2 tiệm: bienhoa,longkhanh`,
+        currentCsv || 'xuanloc'
+    );
+    if (!input || !input.trim()) return;
+    const branches = input.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    const validSet = new Set(['xuanloc', 'longkhanh', 'bienhoa', 'longthanh', 'leduan', 'ALL', 'all']);
+    const cleaned = branches.map(b => b === 'all' ? 'ALL' : b).filter(b => validSet.has(b));
+    if (cleaned.length === 0) {
+        showToast('Không có mã chi nhánh hợp lệ! (xuanloc, longkhanh, bienhoa, longthanh, leduan, ALL)', 'error');
+        return;
+    }
+    try {
+        const res = await fetch(`${getHistoryApiBaseUrl()}/api/users`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, branches: cleaned, isAdmin: cleaned.includes('ALL') })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || 'Lỗi cập nhật chi nhánh');
+        showToast(`Đã cập nhật quyền chi nhánh cho "${username}"!`, 'success');
+        await loadAndRenderUsersTable();
+    } catch (err) {
+        showToast(err.message, 'error');
+    }
+}
+
+window.adminEditUserBranches = adminEditUserBranches;
