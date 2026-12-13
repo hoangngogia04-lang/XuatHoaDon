@@ -2667,6 +2667,19 @@ function initAuthSystem() {
         logoutBtn.addEventListener('click', logoutUser);
     }
 
+    const togglePassBtn = document.getElementById('toggle-login-pass-btn');
+    const passInput = document.getElementById('login-password');
+    if (togglePassBtn && passInput) {
+        togglePassBtn.addEventListener('click', () => {
+            const isHidden = passInput.type === 'password';
+            passInput.type = isHidden ? 'text' : 'password';
+            togglePassBtn.innerHTML = isHidden
+                ? '<i data-lucide="eye-off"></i>'
+                : '<i data-lucide="eye"></i>';
+            lucide.createIcons();
+        });
+    }
+
     initUsersManageModal();
 
     // Restore saved session if present
