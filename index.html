@@ -17,97 +17,48 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <!-- 🔐 Premium Login Screen (1 Link Chung - 5 Tài Khoản Chi Nhánh + Admin) -->
+    <!-- 🔐 Clean Minimal Login Screen -->
     <div id="login-screen" class="login-screen">
-        <div class="login-bg-orb orb-1"></div>
-        <div class="login-bg-orb orb-2"></div>
-
-        <div class="login-split-card">
-            <!-- Left Showcase Panel -->
-            <div class="login-showcase">
-                <div class="showcase-top">
-                    <div class="showcase-badge">
-                        <span class="showcase-leaf">🌿</span>
-                        <span>NGÔ GIA POS • EASYINVOICE</span>
-                    </div>
-                    <h2 class="showcase-title">Xuất Hóa Đơn Thông Minh Cho 5 Chi Nhánh</h2>
-                    <p class="showcase-desc">Đồng bộ dữ liệu PosApp thời gian thực, kiểm soát từng đợt xuất và tự động xuất chuẩn 43 cột EasyInvoice.</p>
-                </div>
-
-                <div class="showcase-features">
-                    <div class="showcase-feat-item">
-                        <div class="feat-icon"><i data-lucide="clock"></i></div>
-                        <div>
-                            <strong>Chốt theo khung giờ chuẩn</strong>
-                            <span>11h • 15h • 17h • 20h • 22h linh hoạt</span>
-                        </div>
-                    </div>
-                    <div class="showcase-feat-item">
-                        <div class="feat-icon"><i data-lucide="shield-check"></i></div>
-                        <div>
-                            <strong>Chống xuất trùng 100%</strong>
-                            <span>Đồng bộ trực tiếp qua Supabase Online</span>
-                        </div>
-                    </div>
-                    <div class="showcase-feat-item">
-                        <div class="feat-icon"><i data-lucide="building-2"></i></div>
-                        <div>
-                            <strong>Tra cứu MST tự động</strong>
-                            <span>Xuất nhanh hóa đơn VAT cho công ty</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="showcase-footer">
-                    <span>Hồng Trà Ngô Gia • Hệ thống nội bộ</span>
+        <div class="login-minimal-card">
+            <div class="login-minimal-head">
+                <div class="login-minimal-logo">🌿</div>
+                <div>
+                    <h2>NGÔ GIA POS</h2>
+                    <p>Đăng nhập hệ thống xuất hóa đơn</p>
                 </div>
             </div>
 
-            <!-- Right Login Form Panel -->
-            <div class="login-form-panel">
-                <div class="login-panel-header">
-                    <h3>Chào mừng trở lại</h3>
-                    <p>Đăng nhập tài khoản chi nhánh hoặc quản trị viên để tiếp tục</p>
+            <form id="login-form" class="login-form">
+                <div class="login-field">
+                    <label for="login-username">Tên đăng nhập</label>
+                    <div class="login-input-wrap">
+                        <i data-lucide="user" class="input-left-icon"></i>
+                        <input type="text" id="login-username" class="login-input" placeholder="Tên chi nhánh hoặc admin" autocomplete="username" required>
+                    </div>
                 </div>
 
-                <form id="login-form" class="login-form">
-                    <div class="login-field">
-                        <label for="login-username">Tên đăng nhập</label>
-                        <div class="login-input-wrap">
-                            <i data-lucide="user" class="input-left-icon"></i>
-                            <input type="text" id="login-username" class="login-input" placeholder="Nhập tên chi nhánh hoặc admin" autocomplete="username" required>
-                        </div>
+                <div class="login-field">
+                    <label for="login-password">Mật khẩu</label>
+                    <div class="login-input-wrap">
+                        <i data-lucide="lock" class="input-left-icon"></i>
+                        <input type="password" id="login-password" class="login-input has-right-btn" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
+                        <button type="button" id="toggle-login-pass-btn" class="pass-eye-btn" title="Hiện / Ẩn mật khẩu">
+                            <i data-lucide="eye"></i>
+                        </button>
                     </div>
-
-                    <div class="login-field">
-                        <label for="login-password">Mật khẩu</label>
-                        <div class="login-input-wrap">
-                            <i data-lucide="lock" class="input-left-icon"></i>
-                            <input type="password" id="login-password" class="login-input has-right-btn" placeholder="Nhập mật khẩu" autocomplete="current-password" required>
-                            <button type="button" id="toggle-login-pass-btn" class="pass-eye-btn" title="Hiện / Ẩn mật khẩu">
-                                <i data-lucide="eye"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <label class="login-remember">
-                        <input type="checkbox" id="login-remember-checkbox" checked>
-                        <span>Ghi nhớ đăng nhập trên thiết bị này</span>
-                    </label>
-
-                    <div id="login-error-msg" class="login-error hidden"></div>
-
-                    <button type="submit" id="login-submit-btn" class="login-submit-btn">
-                        <span>Đăng nhập hệ thống</span>
-                        <i data-lucide="arrow-right"></i>
-                    </button>
-                </form>
-
-                <div class="login-security-note">
-                    <i data-lucide="lock-keyhole" style="width: 13px; height: 13px;"></i>
-                    <span>Kết nối bảo mật • Mỗi tài khoản chỉ hiển thị chi nhánh được cấp quyền</span>
                 </div>
-            </div>
+
+                <label class="login-remember">
+                    <input type="checkbox" id="login-remember-checkbox" checked>
+                    <span>Ghi nhớ đăng nhập</span>
+                </label>
+
+                <div id="login-error-msg" class="login-error hidden"></div>
+
+                <button type="submit" id="login-submit-btn" class="login-submit-btn">
+                    <span>Đăng nhập</span>
+                </button>
+            </form>
         </div>
     </div>
 
