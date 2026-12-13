@@ -2340,3 +2340,45 @@ select.custom-select:disabled {
         grid-template-columns: 1fr 1fr;
     }
 }
+
+/* Smart Cumulative Deduction Toggle & Hints */
+.deduction-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.cumulative-deduct-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #0369a1;
+    background: #f0f9ff;
+    border: 1px solid #bae6fd;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.cumulative-deduct-toggle input {
+    width: 14px;
+    height: 14px;
+    accent-color: #0284c7;
+}
+
+.deduct-sub-hint {
+    display: block;
+    font-size: 11px;
+    color: #64748b;
+    margin-top: 3px;
+    font-weight: 500;
+}
+
+.deduct-sub-hint strong {
+    color: #0284c7;
+}

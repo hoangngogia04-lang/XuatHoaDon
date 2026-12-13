@@ -985,10 +985,8 @@ function prepareEasyInvoiceData() {
     }
 
     const totalPosRevenue = filteredOrders.reduce((sum, o) => sum + Number(o.finalTotal || 0), 0);
-    const deductFood = parseDeductInput('deduct-food-input');
-    const deductGrab = parseDeductInput('deduct-grab-input');
-    const deductOther = parseDeductInput('deduct-other-input');
-    const totalDeduction = deductFood + deductGrab + deductOther;
+    const { netFood, netGrab, netOther } = computeEffectiveDeductions();
+    const totalDeduction = netFood + netGrab + netOther;
     const targetExportRevenue = Math.max(0, totalPosRevenue - totalDeduction);
 
     const dateStr = document.getElementById('date-input')?.value || new Date().toISOString().split('T')[0];
@@ -1459,7 +1457,11 @@ function exportToEasyInvoiceExcel() {
             return;
         }
 
-        const { allItemsList, exportRows, dateStr } = prepareEasyInvoiceData();
+        const { allItemsList, exportRows, dateStr, netFood, netGrab, netOther } = (() => {
+            const p = prepareEasyInvoiceData();
+            const d = computeEffectiveDeductions();
+            return { ...p, ...d };
+        })();
 
         if (!exportRows || exportRows.length === 0) {
             showToast("Không có dòng sản phẩm nào sau khi lọc để xuất EasyInvoice!", "error");
@@ -1507,10 +1509,14 @@ function exportToEasyInvoiceExcel() {
             totalOrders: filteredOrders.length,
             totalCups: totalBatchCups,
             totalRevenue: totalBatchRev,
+            deductFood: netFood,
+            deductGrab: netGrab,
+            deductOther: netOther,
             hdCount: uniqueHDs,
             type: 'batch'
         });
 
+        ['deduct-food-input', 'deduct-grab-input', 'deduct-other-input'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
         showToast(`Đã tổng hợp ${allItemsList.length} dòng sản phẩm thành ${uniqueHDs} Hóa Đơn (HD1 -> HD${uniqueHDs}) và xuất file ${filename} thành công!`, "success");
     } catch (err) {
         console.error("Lỗi xuất EasyInvoice:", err);
@@ -2540,6 +2546,7 @@ function renderExportProgressSummary() {
     setTxt('progress-total-money', `${totMoney.toLocaleString('vi-VN')}đ`);
     setTxt('progress-total-detail', `${totOrders} đơn • ${totCups} ly`);
 
+    if (typeof computeEffectiveDeductions === 'function') computeEffectiveDeductions();
     const historyBox = document.getElementById('export-history-box');
     const historyList = document.getElementById('export-history-list');
     if (historyBox && historyList) {
@@ -2996,3 +3003,56 @@ async function adminEditUserBranches(username, currentCsv) {
 }
 
 window.adminEditUserBranches = adminEditUserBranches;
+
+
+// ============================================================
+// 🧮 SMART CUMULATIVE DEDUCTION TRACKER (FOOD / GRAB / OTHER)
+// ============================================================
+
+function getPreviousDeductions() {
+    let prevFood = 0, prevGrab = 0, prevOther = 0;
+    (currentExportBatches || []).forEach(b => {
+        prevFood += Number(b.deductFood || 0);
+        prevGrab += Number(b.deductGrab || 0);
+        prevOther += Number(b.deductOther || 0);
+    });
+    return { prevFood, prevGrab, prevOther };
+}
+
+function computeEffectiveDeductions() {
+    const { prevFood, prevGrab, prevOther } = getPreviousDeductions();
+    const rawFood = parseDeductInput('deduct-food-input');
+    const rawGrab = parseDeductInput('deduct-grab-input');
+    const rawOther = parseDeductInput('deduct-other-input');
+    const isCumulative = Boolean(document.getElementById('cumulative-deduct-checkbox')?.checked);
+
+    const netFood = isCumulative ? (rawFood > 0 ? Math.max(0, rawFood - prevFood) : 0) : rawFood;
+    const netGrab = isCumulative ? (rawGrab > 0 ? Math.max(0, rawGrab - prevGrab) : 0) : rawGrab;
+    const netOther = isCumulative ? (rawOther > 0 ? Math.max(0, rawOther - prevOther) : 0) : rawOther;
+
+    updateDeductHint('deduct-food-hint', prevFood, rawFood, netFood, isCumulative);
+    updateDeductHint('deduct-grab-hint', prevGrab, rawGrab, netGrab, isCumulative);
+    updateDeductHint('deduct-other-hint', prevOther, rawOther, netOther, isCumulative);
+
+    return { netFood, netGrab, netOther, prevFood, prevGrab, prevOther };
+}
+
+function updateDeductHint(hintId, prevVal, rawVal, netVal, isCumulative) {
+    const el = document.getElementById(hintId);
+    if (!el) return;
+    if (isCumulative && rawVal > 0) {
+        el.innerHTML = `Đã trừ trước: ${prevVal.toLocaleString('vi-VN')}đ • Đợt này trừ: <strong>${netVal.toLocaleString('vi-VN')}đ</strong>`;
+    } else {
+        el.innerHTML = `Đã trừ các đợt trước: <strong>${prevVal.toLocaleString('vi-VN')}đ</strong>`;
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    const cumCheck = document.getElementById('cumulative-deduct-checkbox');
+    if (cumCheck) {
+        cumCheck.addEventListener('change', () => {
+            computeEffectiveDeductions();
+            if (typeof updateEasyInvoiceSummary === 'function') updateEasyInvoiceSummary();
+        });
+    }
+});

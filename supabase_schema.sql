@@ -53,3 +53,9 @@ GRANT ALL ON TABLE public.app_users TO service_role;
 GRANT ALL ON TABLE public.export_batches TO service_role;
 ALTER TABLE public.app_users DISABLE ROW LEVEL SECURITY;
 ALTER TABLE public.export_batches DISABLE ROW LEVEL SECURITY;
+
+-- Thêm 3 cột lưu tiền Food / Grab / Khác đã trừ cho mỗi đợt xuất
+ALTER TABLE public.export_batches
+    ADD COLUMN IF NOT EXISTS deduct_food BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS deduct_grab BIGINT NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS deduct_other BIGINT NOT NULL DEFAULT 0;

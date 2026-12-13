@@ -254,22 +254,31 @@
         <section class="glass-card deduction-section">
             <div class="deduction-container">
                 <div class="deduction-left">
-                    <div class="section-badge-title">
-                        <i data-lucide="calculator" style="color: #60a5fa; width: 18px; height: 18px;"></i>
-                        <h4>🧮 ĐIỀU CHỈNH DOANH THU</h4>
+                    <div class="deduction-header-row">
+                        <div class="section-badge-title">
+                            <i data-lucide="calculator" style="color: #60a5fa; width: 18px; height: 18px;"></i>
+                            <h4>🧮 ĐIỀU CHỈNH DOANH THU</h4>
+                        </div>
+                        <label class="cumulative-deduct-toggle" title="Bật: Gõ tổng lũy kế từ sáng (VD: 540k), hệ thống tự trừ đi phần đã trừ ở đợt 11h (VD: 140k) -> trừ thêm 400k">
+                            <input type="checkbox" id="cumulative-deduct-checkbox" checked>
+                            <span>Nhập tổng lũy kế từ sáng (tự trừ đợt trước)</span>
+                        </label>
                     </div>
                     <div class="deduction-inputs">
                         <div class="input-field">
                             <label>Food (ShopeeFood)</label>
                             <input type="text" inputmode="numeric" id="deduct-food-input" class="custom-input" placeholder="0đ">
+                            <span class="deduct-sub-hint" id="deduct-food-hint">Đã trừ trước: 0đ</span>
                         </div>
                         <div class="input-field">
                             <label>Grab (GrabFood)</label>
                             <input type="text" inputmode="numeric" id="deduct-grab-input" class="custom-input" placeholder="0đ">
+                            <span class="deduct-sub-hint" id="deduct-grab-hint">Đã trừ trước: 0đ</span>
                         </div>
                         <div class="input-field">
                             <label>Tiền Còn Lại / Khác</label>
                             <input type="text" inputmode="numeric" id="deduct-other-input" class="custom-input" placeholder="0đ">
+                            <span class="deduct-sub-hint" id="deduct-other-hint">Đã trừ trước: 0đ</span>
                         </div>
                     </div>
                 </div>
