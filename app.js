@@ -2380,10 +2380,10 @@ function orderMatchesTimeSlot(order, slotKey) {
 }
 
 function getHistoryApiBaseUrl() {
-    if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-        return '';
+    if (window.location.protocol === 'file:') {
+        return 'http://localhost:3000';
     }
-    return 'http://localhost:3000';
+    return '';
 }
 
 function getLocalHistoryStorageKey(branchKey, dateStr) {
