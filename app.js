@@ -1261,46 +1261,91 @@ function compileEasyInvoiceRecords(rawItemsList, dateStr, customNumInvoices = 0,
 
     const totalAvailableRevenue = validItemsList.reduce((sum, i) => sum + Number(i.total || 0), 0);
 
-    // Apply target export revenue deduction (Food / Grab / Tiền còn lại) if targetExportRevenue > 0
+    // Apply target export revenue deduction (Food / Grab / Tiền còn lại) with Exact-Match Cup Swap Optimizer
     if (targetExportRevenue > 0 && targetExportRevenue < totalAvailableRevenue) {
-        let accumulated = 0;
-        let selected = [];
-        for (const item of validItemsList) {
-            const itemQty = Number(item.qty || 1);
-            const itemPrice = Number(item.price || 0);
-            const itemTotal = Number(item.total || 0);
+        const zeroPriceItems = validItemsList.filter(i => Number(i.price || 0) === 0);
+        const pricedPool = validItemsList
+            .filter(i => Number(i.price || 0) > 0)
+            .map(i => ({ ...i, availQty: Number(i.qty || 1), usedQty: 0 }));
 
-            if (accumulated + itemTotal <= targetExportRevenue) {
-                selected.push({ ...item });
-                accumulated += itemTotal;
-            } else if (accumulated < targetExportRevenue) {
-                const diffNeeded = targetExportRevenue - accumulated;
-                if (itemPrice > 0 && diffNeeded >= itemPrice) {
-                    const usableQty = Math.floor(diffNeeded / itemPrice);
-                    if (usableQty > 0) {
-                        const usableTotal = usableQty * itemPrice;
-                        selected.push({
-                            ...item,
-                            qty: usableQty,
-                            total: usableTotal
-                        });
-                        accumulated += usableTotal;
-                    }
-                } else if (itemPrice > 0) {
-                    if (Math.abs((accumulated + itemPrice) - targetExportRevenue) < Math.abs(accumulated - targetExportRevenue)) {
-                        selected.push({
-                            ...item,
-                            qty: 1,
-                            total: itemPrice
-                        });
-                        accumulated += itemPrice;
-                    }
-                }
-                break;
-            } else {
-                break;
+        // Leave a small 60,000đ margin before greedily filling so small-priced cups remain available for exact swaps
+        const softTarget = Math.max(0, targetExportRevenue - 60000);
+        let accumulated = 0;
+
+        for (const p of pricedPool) {
+            if (accumulated >= softTarget) break;
+            const maxTake = Math.min(p.availQty, Math.floor((softTarget - accumulated) / p.price));
+            if (maxTake > 0) {
+                p.usedQty = maxTake;
+                accumulated += maxTake * p.price;
             }
         }
+
+        // Fill remaining deficit up to targetExportRevenue
+        for (const p of pricedPool) {
+            const rem = p.availQty - p.usedQty;
+            if (rem > 0 && accumulated + p.price <= targetExportRevenue) {
+                const take = Math.min(rem, Math.floor((targetExportRevenue - accumulated) / p.price));
+                if (take > 0) {
+                    p.usedQty += take;
+                    accumulated += take * p.price;
+                }
+            }
+        }
+
+        // Exact-match 1-cup add/remove/swap optimizer to hit 0đ discrepancy whenever possible
+        for (let iter = 0; iter < 60 && accumulated !== targetExportRevenue; iter++) {
+            let bestErr = Math.abs(targetExportRevenue - accumulated);
+            let bestMove = null;
+
+            for (let i = 0; i < pricedPool.length; i++) {
+                if (pricedPool[i].usedQty < pricedPool[i].availQty) {
+                    const err = Math.abs(targetExportRevenue - (accumulated + pricedPool[i].price));
+                    if (err < bestErr) { bestErr = err; bestMove = { type: 'add', i }; }
+                }
+                if (pricedPool[i].usedQty > 0) {
+                    const err = Math.abs(targetExportRevenue - (accumulated - pricedPool[i].price));
+                    if (err < bestErr) { bestErr = err; bestMove = { type: 'rem', i }; }
+                }
+            }
+
+            for (let i = 0; i < pricedPool.length; i++) {
+                if (pricedPool[i].usedQty <= 0) continue;
+                for (let j = 0; j < pricedPool.length; j++) {
+                    if (i === j || pricedPool[j].usedQty >= pricedPool[j].availQty) continue;
+                    const err = Math.abs(targetExportRevenue - (accumulated - pricedPool[i].price + pricedPool[j].price));
+                    if (err < bestErr) {
+                        bestErr = err;
+                        bestMove = { type: 'swap', i, j };
+                    }
+                }
+            }
+
+            if (!bestMove) break;
+            if (bestMove.type === 'add') {
+                pricedPool[bestMove.i].usedQty++;
+                accumulated += pricedPool[bestMove.i].price;
+            } else if (bestMove.type === 'rem') {
+                pricedPool[bestMove.i].usedQty--;
+                accumulated -= pricedPool[bestMove.i].price;
+            } else {
+                pricedPool[bestMove.i].usedQty--;
+                pricedPool[bestMove.j].usedQty++;
+                accumulated = accumulated - pricedPool[bestMove.i].price + pricedPool[bestMove.j].price;
+            }
+        }
+
+        const selected = [];
+        for (const p of pricedPool) {
+            if (p.usedQty > 0) {
+                selected.push({
+                    ...p,
+                    qty: p.usedQty,
+                    total: p.usedQty * p.price
+                });
+            }
+        }
+        zeroPriceItems.forEach(z => selected.push({ ...z }));
         validItemsList = selected.length > 0 ? selected : validItemsList;
     }
 
