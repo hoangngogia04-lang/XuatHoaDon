@@ -92,16 +92,6 @@
                     <input type="date" id="date-input" class="custom-input">
                 </div>
 
-                <div class="control-group daily-only-control">
-                    <label>Số HĐ</label>
-                    <input type="number" id="num-invoices-input" class="custom-input" placeholder="Tự động" min="1" max="50" style="width: 80px;">
-                </div>
-
-                <div class="control-group daily-only-control">
-                    <label>Dòng/HĐ</label>
-                    <input type="number" id="target-lines-input" class="custom-input" value="30" min="10" max="100" style="width: 80px;">
-                </div>
-
                 <div class="control-group action-group">
                     <label style="opacity: 0;">Lấy dữ liệu</label>
                     <button id="fetch-btn" class="primary-btn">
@@ -154,15 +144,15 @@
             </div>
         </div>
 
-        <!-- ================= TAB 1: XUẤT THEO NGÀY (PHÂN BỔ TỰ ĐỘNG) ================= -->
+        <!-- ================= TAB 1: XUẤT THEO NGÀY (3 BƯỚC TRỰC QUAN) ================= -->
         <div id="tab-daily-pane" class="tab-pane active">
 
-        <!-- ⏱️ Section: Quản Lý Đợt Xuất Theo Khung Giờ (11h / 15h / 20h / 22h) -->
+        <!-- BƯỚC 1: Chọn khung giờ & Theo dõi tiến độ -->
         <section class="glass-card timeslot-section">
             <div class="timeslot-header-row">
                 <div class="section-badge-title">
-                    <i data-lucide="clock" style="color: #0284c7; width: 18px; height: 18px;"></i>
-                    <h4>⏱️ ĐỢT XUẤT THEO KHUNG GIỜ (CHỐNG XUẤT TRÙNG)</h4>
+                    <span class="step-pill">BƯỚC 1</span>
+                    <h4>Chọn Đợt Xuất &amp; Đối Chiếu Số Liệu</h4>
                 </div>
                 <label class="skip-exported-toggle" title="Khi bật, hệ thống tự động ẩn toàn bộ đơn đã xuất ở các đợt trước để không bao giờ bị xuất trùng">
                     <input type="checkbox" id="skip-exported-checkbox" checked>
@@ -173,75 +163,79 @@
             <!-- Khung giờ chọn nhanh -->
             <div class="timeslot-pills" id="timeslot-pills">
                 <button type="button" class="slot-pill active" data-slot="unexported">
-                    <span class="slot-name">🆕 Tất cả CHƯA XUẤT</span>
+                    <span class="slot-name">Tất cả CHƯA XUẤT</span>
                     <span class="slot-time">Tự lọc đơn mới</span>
                 </button>
                 <button type="button" class="slot-pill" data-slot="slot11">
-                    <span class="slot-name">🌅 Chốt đến 11h</span>
-                    <span class="slot-time">Đến 11:00 (chưa xuất)</span>
+                    <span class="slot-name">Chốt đến 11h</span>
+                    <span class="slot-time">00:00 → 11:00</span>
                 </button>
                 <button type="button" class="slot-pill" data-slot="slot15">
-                    <span class="slot-name">☀️ Chốt đến 15h</span>
-                    <span class="slot-time">Đến 15:00 (chưa xuất)</span>
+                    <span class="slot-name">Chốt đến 15h</span>
+                    <span class="slot-time">Đến 15:00</span>
                 </button>
                 <button type="button" class="slot-pill" data-slot="slot17">
-                    <span class="slot-name">🌤️ Chốt đến 17h</span>
-                    <span class="slot-time">Đến 17:00 (chưa xuất)</span>
+                    <span class="slot-name">Chốt đến 17h</span>
+                    <span class="slot-time">Đến 17:00</span>
                 </button>
                 <button type="button" class="slot-pill" data-slot="slot20">
-                    <span class="slot-name">🌆 Chốt đến 20h</span>
-                    <span class="slot-time">Đến 20:00 (chưa xuất)</span>
+                    <span class="slot-name">Chốt đến 20h</span>
+                    <span class="slot-time">Đến 20:00</span>
                 </button>
                 <button type="button" class="slot-pill" data-slot="slot22">
-                    <span class="slot-name">🌙 Chốt đến 22h</span>
+                    <span class="slot-name">Chốt đến 22h</span>
                     <span class="slot-time">Đến cuối ngày</span>
                 </button>
                 <button type="button" class="slot-pill" data-slot="all">
-                    <span class="slot-name">📋 Cả ngày</span>
+                    <span class="slot-name">Cả ngày</span>
                     <span class="slot-time">Không lọc giờ</span>
                 </button>
             </div>
 
-            <!-- 3 Ô Tổng Hợp Tiến Độ Xuất Trong Ngày -->
+            <!-- 3 Thẻ Tổng Hợp Thống Nhất (Không lặp số) -->
             <div class="export-progress-grid">
-                <div class="progress-stat-card exported">
-                    <div class="pstat-top">
-                        <span class="pstat-badge">✅ ĐÃ XUẤT HÔM NAY</span>
-                        <span class="pstat-batches" id="progress-exported-batches">0 đợt</span>
-                    </div>
-                    <div class="pstat-main">
-                        <strong id="progress-exported-money">0đ</strong>
-                        <span id="progress-exported-detail">0 đơn • 0 ly</span>
-                    </div>
-                </div>
-
-                <div class="progress-stat-card remaining">
-                    <div class="pstat-top">
-                        <span class="pstat-badge">🆕 CÒN LẠI CHƯA XUẤT</span>
-                        <span class="pstat-batches" id="progress-remaining-hint">Sẽ xuất ở dưới</span>
-                    </div>
-                    <div class="pstat-main">
-                        <strong id="progress-remaining-money">0đ</strong>
-                        <span id="progress-remaining-detail">0 đơn • 0 ly</span>
-                    </div>
-                </div>
-
                 <div class="progress-stat-card total">
                     <div class="pstat-top">
-                        <span class="pstat-badge">📊 TỔNG POSAPP CẢ NGÀY</span>
+                        <span class="pstat-badge">TỔNG POSAPP CẢ NGÀY</span>
                         <span class="pstat-batches" id="progress-total-branch">--</span>
                     </div>
                     <div class="pstat-main">
                         <strong id="progress-total-money">0đ</strong>
                         <span id="progress-total-detail">0 đơn • 0 ly</span>
                     </div>
+                    <div class="pstat-sub" id="stat-orders-sub">Chưa tải dữ liệu</div>
+                </div>
+
+                <div class="progress-stat-card exported">
+                    <div class="pstat-top">
+                        <span class="pstat-badge">ĐÃ XUẤT HÔM NAY</span>
+                        <span class="pstat-batches" id="progress-exported-batches">0 đợt</span>
+                    </div>
+                    <div class="pstat-main">
+                        <strong id="progress-exported-money">0đ</strong>
+                        <span id="progress-exported-detail">0 đơn • 0 ly</span>
+                    </div>
+                    <div class="pstat-sub">Đã ghi nhận lên hệ thống</div>
+                </div>
+
+                <div class="progress-stat-card remaining">
+                    <div class="pstat-top">
+                        <span class="pstat-badge">ĐỢT NÀY SẼ XUẤT</span>
+                        <span class="pstat-batches"><span id="stat-total-orders">0</span> đơn • <span id="stat-total-cups">0 ly</span></span>
+                    </div>
+                    <div class="pstat-main">
+                        <strong id="stat-total-revenue">0đ</strong>
+                        <span id="progress-remaining-detail" style="display:none;">0 đơn • 0 ly</span>
+                        <span id="progress-remaining-money" style="display:none;">0đ</span>
+                    </div>
+                    <div class="pstat-sub" id="stat-cups-breakdown">0 ly Vừa | 0 ly Lớn</div>
                 </div>
             </div>
 
             <!-- Lịch sử các đợt đã xuất trong ngày -->
             <div id="export-history-box" class="export-history-box hidden">
                 <div class="history-box-header">
-                    <span>📜 Lịch sử đã xuất hôm nay (Lưu theo chi nhánh &amp; ngày)</span>
+                    <span><i data-lucide="history" style="width: 14px; height: 14px; vertical-align: -2px;"></i> Lịch sử đã xuất hôm nay</span>
                     <button type="button" id="clear-all-history-btn" class="history-clear-btn" title="Xóa toàn bộ dấu đã xuất hôm nay của chi nhánh này">
                         Xóa tất cả dấu đã xuất
                     </button>
@@ -250,14 +244,14 @@
             </div>
         </section>
 
-<!-- 🧮 Section: Điều Chỉnh Doanh Thu (Doanh Thu Thực Tế Nổi Bật) -->
+        <!-- BƯỚC 2: Điều Chỉnh Doanh Thu -->
         <section class="glass-card deduction-section">
             <div class="deduction-container">
                 <div class="deduction-left">
                     <div class="deduction-header-row">
                         <div class="section-badge-title">
-                            <i data-lucide="calculator" style="color: #60a5fa; width: 18px; height: 18px;"></i>
-                            <h4>🧮 ĐIỀU CHỈNH DOANH THU</h4>
+                            <span class="step-pill">BƯỚC 2</span>
+                            <h4>Điều Chỉnh Doanh Thu (Trừ Food / Grab)</h4>
                         </div>
                         <label class="cumulative-deduct-toggle" title="Bật: Gõ tổng lũy kế từ sáng (VD: 540k), hệ thống tự trừ đi phần đã trừ ở đợt 11h (VD: 140k) -> trừ thêm 400k">
                             <input type="checkbox" id="cumulative-deduct-checkbox" checked>
@@ -290,42 +284,25 @@
             </div>
         </section>
 
-        <!-- 3 KPI Summary Cards -->
-        <section class="kpi-grid">
-            <div class="kpi-card">
-                <div class="kpi-info">
-                    <h3 id="stat-total-orders">0</h3>
-                    <p class="kpi-label">HÓA ĐƠN</p>
-                    <div class="kpi-subtext" id="stat-orders-sub">Chưa tải dữ liệu</div>
-                </div>
-            </div>
-
-            <div class="kpi-card">
-                <div class="kpi-info">
-                    <h3 id="stat-total-cups">0 ly</h3>
-                    <p class="kpi-label">TỔNG SỐ LY</p>
-                    <div class="kpi-subtext" id="stat-cups-breakdown">0 ly Vừa | 0 ly Lớn</div>
-                </div>
-            </div>
-
-            <div class="kpi-card">
-                <div class="kpi-info">
-                    <h3 id="stat-total-revenue" style="color: #0284c7;">0đ</h3>
-                    <p class="kpi-label">TỔNG DOANH THU</p>
-                    <div class="kpi-subtext" id="stat-revenue-sub">Thực thu sau giảm giá</div>
-                </div>
-            </div>
-        </section>
-
-        <!-- 📊 Section: Phân Bổ Hóa Đơn EasyInvoice (Card & Progress Bar) -->
+        <!-- BƯỚC 3: Phân Bổ Hóa Đơn & Xuất Excel -->
         <section id="easyinvoice-summary-section" class="glass-card hidden">
-            <!-- Section Header & Action Buttons -->
+            <!-- Section Header & Inline Config & Action Buttons -->
             <div class="summary-header">
                 <div class="summary-title">
-                    <i data-lucide="bar-chart-3" style="color: #60a5fa; width: 22px; height: 22px;"></i>
-                    <h3>📊 PHÂN BỔ HÓA ĐƠN</h3>
+                    <span class="step-pill">BƯỚC 3</span>
+                    <h3>Phân Bổ &amp; Xuất Hóa Đơn EasyInvoice</h3>
                 </div>
                 <div class="summary-actions">
+                    <div class="inline-split-controls">
+                        <div class="inline-field">
+                            <label>Số HĐ</label>
+                            <input type="number" id="num-invoices-input" class="custom-input" placeholder="Tự động" min="1" max="50" style="width: 78px;">
+                        </div>
+                        <div class="inline-field">
+                            <label>Dòng/HĐ</label>
+                            <input type="number" id="target-lines-input" class="custom-input" value="30" min="10" max="100" style="width: 68px;">
+                        </div>
+                    </div>
                     <button id="export-easyinvoice-btn" class="primary-btn">
                         <i data-lucide="file-spreadsheet"></i> Xuất EasyInvoice (Excel)
                     </button>
